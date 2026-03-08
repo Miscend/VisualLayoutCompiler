@@ -147,13 +147,13 @@ describe('decide', () => {
     expect(runDecide(items).winner).toBe('grid')
   })
 
-  it('returns grid for staggered 3+2 (second row right-shifted, not packed left)', () => {
-    // row0: x=0,90,180 / row1: x=90,180 (shifted right, not aligned to row0[0])
+  it('returns flex for tight staggered 3+2 (second row right-shifted)', () => {
+    // row0: x=0,90,180 / row1: x=90,180 is a valid wrapped flex row with end alignment
     const items = [
       makeItem('a', 0, 0), makeItem('b', 90, 0), makeItem('c', 180, 0),
       makeItem('d', 90, 90), makeItem('e', 180, 90),
     ]
-    expect(runDecide(items).winner).toBe('grid')
+    expect(runDecide(items).winner).toBe('flex')
   })
 
   it('returns grid for T-shape (full 5 items) with comfortable margin', () => {
@@ -198,6 +198,16 @@ describe('decide', () => {
     expect(runDecide(items).winner).toBe('flex')
   })
 
+  it('returns flex for centered tight wrap 4+2', () => {
+    const items = [
+      makeItem('a', 0, 0), makeItem('b', 90, 0), makeItem('c', 180, 0), makeItem('d', 270, 0),
+      makeItem('e', 90, 100), makeItem('f', 180, 100),
+    ]
+    const result = runDecide(items)
+    expect(result.winner).toBe('flex')
+    expect(result.flexScore).toBeGreaterThan(result.gridScore)
+  })
+
   it('flex-wrap 3+2 flexScore leads gridScore by >10 points', () => {
     const items = [
       makeItem('a', 0, 0), makeItem('b', 90, 0), makeItem('c', 180, 0),
@@ -206,5 +216,71 @@ describe('decide', () => {
     const r = runDecide(items)
     expect(r.winner).toBe('flex')
     expect(r.flexScore - r.gridScore).toBeGreaterThan(10)
+  })
+
+  it('keeps low gap-ratio 3+2 wrap on the flex side below the 0.4 band', () => {
+    const items = [
+      makeItem('a', 0, 0),
+      makeItem('b', 110, 0),
+      makeItem('c', 220, 0),
+      makeItem('d', 0, 110),
+      makeItem('e', 110, 110),
+    ]
+    const result = runDecide(items)
+    expect(result.winner).toBe('flex')
+    expect(result.flexScore).toBeGreaterThan(result.gridScore)
+  })
+
+  it('keeps centered wrap in the neutral gap-ratio band on the flex side', () => {
+    const items = [
+      makeItem('a', 0, 0),
+      makeItem('b', 130, 0),
+      makeItem('c', 260, 0),
+      makeItem('d', 130, 120),
+      makeItem('e', 260, 120),
+    ]
+    const result = runDecide(items)
+    expect(result.winner).toBe('flex')
+    expect(result.flexScore).toBeGreaterThan(result.gridScore)
+  })
+
+  it('keeps high gap-ratio aligned 3+2 on the grid side above the 1.0 band', () => {
+    const items = [
+      makeItem('a', 0, 0),
+      makeItem('b', 200, 0),
+      makeItem('c', 400, 0),
+      makeItem('d', 0, 130),
+      makeItem('e', 200, 130),
+    ]
+    const result = runDecide(items)
+    expect(result.winner).toBe('grid')
+    expect(result.gridScore).toBeGreaterThan(result.flexScore)
+  })
+
+  it('keeps slightly uneven row gaps under the relaxed uniformity cutoff on the grid side', () => {
+    const items = [
+      makeItem('a', 0, 0),
+      makeItem('b', 90, 0),
+      makeItem('c', 185, 0),
+      makeItem('d', 0, 100),
+      makeItem('e', 90, 100),
+      makeItem('f', 185, 100),
+    ]
+    const result = runDecide(items)
+    expect(result.winner).toBe('grid')
+    expect(result.gridScore).toBeGreaterThan(result.flexScore)
+  })
+
+  it('handles mixed-width centered wrap near the boundary using median item width', () => {
+    const items = [
+      makeItem('a', 0, 0, 70),
+      makeItem('b', 90, 0, 80),
+      makeItem('c', 190, 0, 90),
+      makeItem('d', 90, 110, 80),
+      makeItem('e', 190, 110, 90),
+    ]
+    const result = runDecide(items)
+    expect(result.winner).toBe('flex')
+    expect(result.flexScore).toBeGreaterThan(result.gridScore)
   })
 })

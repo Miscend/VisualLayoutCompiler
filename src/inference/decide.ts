@@ -15,6 +15,23 @@ function interpolate(value: number, start: number, end: number): number {
   return Math.min(1, Math.max(0, t))
 }
 
+function alignsWithRowWindow(items: Item[], reference: Item[], threshold: number): boolean {
+  if (items.length === 0 || items.length > reference.length) return false
+
+  for (let start = 0; start <= reference.length - items.length; start++) {
+    let matches = true
+    for (let i = 0; i < items.length; i++) {
+      if (Math.abs(items[i].x - reference[start + i].x) >= threshold) {
+        matches = false
+        break
+      }
+    }
+    if (matches) return true
+  }
+
+  return false
+}
+
 /**
  * Decide between grid and flex using a weighted additive scoring system.
  *
@@ -103,7 +120,7 @@ export function decide(
 
   // Genuine 2D structure: both axes have multiple content tracks.
   // Single-axis shortcuts above already handled numRows===1 and numCols===1.
-  gridScore += 8
+  gridScore += 12
 
   // 2D bonus — split by alignment: high alignment favors grid, low favors flex
   gridScore += 30 * crossRowAlignment
@@ -135,7 +152,7 @@ export function decide(
     }
   }
   const avgGapVar = allRowGapVars.length > 0 ? mean(allRowGapVars) : 0
-  if (avgGapVar < 0.1) {
+  if (avgGapVar < 0.2) {
     gridScore += 20
   }
 
@@ -162,13 +179,13 @@ export function decide(
   }
 
   // Tail-missing detection: flex-wrap pattern = rows have MONOTONICALLY NON-INCREASING
-  // item counts, the first row has the MOST items, and last row items align to
-  // the same left positions as the first row (packed from left).
-  // This avoids false-positives on symmetric sparse grids like plus/diamond shapes.
+  // item counts, the first row has the MOST items, and the short tail row reuses a
+  // contiguous run of column positions from the first row. This covers flex-start,
+  // center, and flex-end wraps without treating interior alignment as a grid signal.
   if (!allSameCount && rowGroups.length >= 2) {
     const maxCount = Math.max(...itemsPerRow)
-    const firstGroup = rowGroups[0]
-    const lastGroup = rowGroups[rowGroups.length - 1]
+    const firstGroup = [...rowGroups[0]].sort((a, b) => a.x - b.x)
+    const lastGroup = [...rowGroups[rowGroups.length - 1]].sort((a, b) => a.x - b.x)
 
     // Check monotonically non-increasing
     const isMonoDecreasing = itemsPerRow.every((c, i) => i === 0 || c <= itemsPerRow[i - 1])
@@ -176,25 +193,11 @@ export function decide(
     const firstRowFullest = itemsPerRow[0] === maxCount
 
     if (isMonoDecreasing && firstRowFullest && lastGroup.length < maxCount) {
-      // Check if last row items align with the leftmost items of the first row
-      let packedFromLeft = true
-      for (let i = 0; i < lastGroup.length && i < firstGroup.length; i++) {
-        if (Math.abs(lastGroup[i].x - firstGroup[i].x) >= colThreshold * 2) {
-          packedFromLeft = false
-          break
-        }
-      }
-      if (packedFromLeft) {
-        flexScore += 8
-      } else {
-        // Short row sits in interior columns (NOT packed from left).
-        // Only award the sparse-grid bonus when there is actual cross-row column alignment:
-        // items must demonstrably reuse column tracks from the full row.
-        // Without this guard, a right-aligned or centered flex-wrap row whose items
-        // happen to land near a column position would be misclassified as grid.
-        if (crossRowAlignment > 0.25) {
-          gridScore += 8
-        }
+      const tailMatchesFirstRowWindow =
+        lastGroup.length >= 2 && alignsWithRowWindow(lastGroup, firstGroup, colThreshold * 2)
+      if (tailMatchesFirstRowWindow) {
+        // Tight tail rows are a stronger flex-wrap cue than sparse ones.
+        flexScore += 12 * (1 - interpolate(gapRatio, 0.7, 1.0))
       }
     }
   }
