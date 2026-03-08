@@ -5,11 +5,15 @@ import type {
   LayoutCandidate,
   UserConstraints,
 } from '../types'
+import { calibrateConfidence, defaultConfidenceCalibrationConfig } from './calibration'
+import { classifyPattern } from './classifier'
 import { computeThresholds, detectTracks } from './cluster'
 import { decide } from './decide'
 import { emitCSS } from './emit'
+import { computeFeatures } from './features'
 import { inferFlex } from './flex'
 import { buildOccupancy } from './occupancy'
+import { defaultClassifierConfig, defaultInferencePolicy } from './policy'
 import { preprocess } from './preprocess'
 import { inferSizing } from './sizing'
 import { computeSpans, inferGaps } from './spans'
@@ -20,13 +24,16 @@ import { computeSpans, inferGaps } from './spans'
  * Stages:
  * 1. Preprocess  — normalize, dedup, overlap detection
  * 2. Cluster     — detect column and row content tracks from left/top edges
- * 3. Decide      — grid vs flex via weighted scoring
- * 4. Occupancy   — build 2D item→cell matrix using track proximity
- * 5. Spans       — compute CSS grid placements
- * 6. Sizing      — fr vs px for tracks
- * 7. Flex        — infer flex properties
- * 8. Emit        — Layout AST → CSS string
- * 9. Candidates  — return primary + alternate with confidence
+ * 3. Features    — compute geometry-only structural facts
+ * 4. Classify    — interpret structure into a shared pattern class
+ * 5. Decide      — apply scoring policy to choose winner
+ * 6. Calibrate   — map score evidence to reliability-oriented confidence
+ * 7. Occupancy   — build 2D item→cell matrix using track proximity
+ * 8. Spans       — compute CSS grid placements
+ * 9. Sizing      — fr vs px for tracks
+ * 10. Flex       — infer flex properties
+ * 11. Emit       — Layout AST → CSS string
+ * 12. Candidates — return primary + alternate with confidence
  */
 export function inferLayout(
   rawItems: Item[],
@@ -45,16 +52,28 @@ export function inferLayout(
   const { colThreshold, rowThreshold } = computeThresholds(items)
   const { colTracks, rowTracks } = detectTracks(items, colThreshold, rowThreshold)
 
-  // ── Stage 3: Decide ─────────────────────────────────────────────────────────
+  // ── Stage 3: Features / classify / decide / calibrate ─────────────────────
+  const features = computeFeatures(items, colTracks, rowTracks)
+  const patternClass = classifyPattern(features, defaultClassifierConfig)
   const decision = constraints?.forceType
     ? {
         winner: constraints.forceType as 'grid' | 'flex',
-        confidence: 1.0,
-        flexDirection: 'row' as const,
+        flexDirection: features.defaultFlexDirection,
         gridScore: constraints.forceType === 'grid' ? 1 : 0,
         flexScore: constraints.forceType === 'flex' ? 1 : 0,
+        contributions: [],
+        patternClass,
       }
-    : decide(items, colTracks, rowTracks)
+    : decide(features, patternClass, defaultInferencePolicy)
+
+  const confidence = constraints?.forceType
+    ? { primary: 1, alternate: 0 }
+    : calibrateConfidence(
+        decision,
+        features,
+        patternClass,
+        defaultConfidenceCalibrationConfig,
+      )
 
   // ── Stage 4: Occupancy ──────────────────────────────────────────────────────
   const occupancy = buildOccupancy(items, colTracks, rowTracks, warnings)
@@ -107,14 +126,14 @@ export function inferLayout(
       type: 'grid',
       layout: gridLayout,
       css: emitCSS(gridLayout),
-      confidence: decision.confidence,
+      confidence: confidence.primary,
     }
     const flexLayout = buildFlex()
     alternate = {
       type: 'flex',
       layout: flexLayout,
       css: emitCSS(flexLayout),
-      confidence: 1 - decision.confidence,
+      confidence: confidence.alternate,
     }
   } else {
     const flexLayout = buildFlex()
@@ -122,14 +141,14 @@ export function inferLayout(
       type: 'flex',
       layout: flexLayout,
       css: emitCSS(flexLayout),
-      confidence: decision.confidence,
+      confidence: confidence.primary,
     }
     const gridLayout = buildGrid()
     alternate = {
       type: 'grid',
       layout: gridLayout,
       css: emitCSS(gridLayout),
-      confidence: 1 - decision.confidence,
+      confidence: confidence.alternate,
     }
   }
 

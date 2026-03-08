@@ -4,6 +4,7 @@ import { DraggableItem } from './DraggableItem'
 import { BreakpointBar } from './BreakpointBar'
 import { ItemOverlay } from './ItemOverlay'
 import type { InferenceResult } from '../types'
+import type { SnapGuide, SnapSuggestion } from './snapping'
 
 const PRESETS = [
   { label: 'Phone', w: 375, h: 667 },
@@ -15,7 +16,19 @@ const PRESETS = [
 type Props = { result: InferenceResult | null }
 
 export function Canvas({ result }: Props) {
-  const { items, canvasWidth, canvasHeight, breakpoints, selectedId, addItem, setSelected, setCanvasSize } =
+  const {
+    items,
+    canvasWidth,
+    canvasHeight,
+    breakpoints,
+    selectedId,
+    snapGuides,
+    snapSuggestion,
+    addItem,
+    setSelected,
+    setCanvasSize,
+    clearSnapGuides,
+  } =
     useCanvasStore()
 
   // Measure available width for the breakpoint bar
@@ -57,7 +70,10 @@ export function Canvas({ result }: Props) {
   }
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) setSelected(null)
+    if (e.target === e.currentTarget) {
+      setSelected(null)
+      clearSnapGuides()
+    }
   }
 
   const handleStyle = (cursor: string): React.CSSProperties => ({
@@ -137,6 +153,9 @@ export function Canvas({ result }: Props) {
 
           {items.map((item) => <DraggableItem key={item.id} item={item} />)}
 
+          <SnapGuideOverlay guides={snapGuides} canvasWidth={canvasWidth} canvasHeight={canvasHeight} />
+          <SnapSuggestionOverlay suggestion={snapSuggestion} />
+
           {/* Item override overlay for selected item */}
           {selectedId && result && (() => {
             const selectedItem = items.find((it) => it.id === selectedId)
@@ -181,6 +200,161 @@ export function Canvas({ result }: Props) {
 
       {/* ── Breakpoint ruler ────────────────────────────────────────────────── */}
       <BreakpointBar breakpoints={breakpoints} canvasWidth={canvasWidth} barWidth={barWidth} />
+    </div>
+  )
+}
+
+function SnapSuggestionOverlay({ suggestion }: { suggestion?: SnapSuggestion }) {
+  if (!suggestion) return null
+
+  const palette = suggestion.kind === 'grid'
+    ? { bg: '#dbeafe', fg: '#1d4ed8', border: '#93c5fd' }
+    : { bg: '#dcfce7', fg: '#166534', border: '#86efac' }
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: 12,
+        bottom: 12,
+        padding: '6px 10px',
+        borderRadius: 999,
+        fontSize: 11,
+        fontWeight: 700,
+        background: palette.bg,
+        color: palette.fg,
+        border: `1px solid ${palette.border}`,
+        boxShadow: '0 6px 18px rgba(15, 23, 42, 0.12)',
+        pointerEvents: 'none',
+      }}
+    >
+      {suggestion.label}
+    </div>
+  )
+}
+
+function SnapGuideOverlay({
+  guides,
+  canvasWidth,
+  canvasHeight,
+}: {
+  guides: SnapGuide[]
+  canvasWidth: number
+  canvasHeight: number
+}) {
+  if (guides.length === 0) return null
+
+  return (
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+      <svg width={canvasWidth} height={canvasHeight} style={{ position: 'absolute', inset: 0 }}>
+        {guides.map((guide, index) => {
+          if (guide.kind === 'line') {
+            const stroke = guide.source === 'grid'
+              ? '#94a3b8'
+              : guide.source === 'center'
+                ? '#06b6d4'
+                : '#2563eb'
+
+            return guide.axis === 'x'
+              ? (
+                  <line
+                    key={`line-${index}`}
+                    x1={guide.position}
+                    y1={0}
+                    x2={guide.position}
+                    y2={canvasHeight}
+                    stroke={stroke}
+                    strokeDasharray={guide.source === 'grid' ? '4 4' : '6 4'}
+                    strokeWidth={1.5}
+                    opacity={0.9}
+                  />
+                )
+              : (
+                  <line
+                    key={`line-${index}`}
+                    x1={0}
+                    y1={guide.position}
+                    x2={canvasWidth}
+                    y2={guide.position}
+                    stroke={stroke}
+                    strokeDasharray={guide.source === 'grid' ? '4 4' : '6 4'}
+                    strokeWidth={1.5}
+                    opacity={0.9}
+                  />
+                )
+          }
+
+          return guide.axis === 'x'
+            ? (
+                <line
+                  key={`gap-${index}`}
+                  x1={guide.start}
+                  y1={guide.crossPosition}
+                  x2={guide.end}
+                  y2={guide.crossPosition}
+                  stroke="#f59e0b"
+                  strokeWidth={2}
+                  opacity={0.95}
+                />
+              )
+            : (
+                <line
+                  key={`gap-${index}`}
+                  x1={guide.crossPosition}
+                  y1={guide.start}
+                  x2={guide.crossPosition}
+                  y2={guide.end}
+                  stroke="#f59e0b"
+                  strokeWidth={2}
+                  opacity={0.95}
+                />
+              )
+        })}
+      </svg>
+
+      {guides.map((guide, index) => {
+        const labelStyle: React.CSSProperties = {
+          position: 'absolute',
+          padding: '2px 6px',
+          borderRadius: 999,
+          fontSize: 10,
+          fontWeight: 600,
+          background: guide.kind === 'gap' ? '#fef3c7' : '#dbeafe',
+          color: guide.kind === 'gap' ? '#92400e' : '#1d4ed8',
+          border: `1px solid ${guide.kind === 'gap' ? '#fbbf24' : '#93c5fd'}`,
+          whiteSpace: 'nowrap',
+          boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)',
+        }
+
+        if (guide.kind === 'line') {
+          const left = guide.axis === 'x'
+            ? Math.min(Math.max(guide.position + 6, 6), canvasWidth - 64)
+            : 6
+          const top = guide.axis === 'x'
+            ? 6
+            : Math.min(Math.max(guide.position + 6, 6), canvasHeight - 24)
+
+          return (
+            <div key={`label-${index}`} style={{ ...labelStyle, left, top }}>
+              {guide.label}
+            </div>
+          )
+        }
+
+        const midpoint = (guide.start + guide.end) / 2
+        const left = guide.axis === 'x'
+          ? Math.min(Math.max(midpoint - 24, 6), canvasWidth - 64)
+          : Math.min(Math.max(guide.crossPosition + 8, 6), canvasWidth - 64)
+        const top = guide.axis === 'x'
+          ? Math.min(Math.max(guide.crossPosition + 8, 6), canvasHeight - 24)
+          : Math.min(Math.max(midpoint - 10, 6), canvasHeight - 24)
+
+        return (
+          <div key={`label-${index}`} style={{ ...labelStyle, left, top }}>
+            {guide.label}
+          </div>
+        )
+      })}
     </div>
   )
 }

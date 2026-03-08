@@ -75,7 +75,7 @@ export default function App() {
       >
         <span style={{ fontWeight: 700, fontSize: 15 }}>VisualCompiler</span>
         <span style={{ color: '#64748b', fontSize: 13 }}>
-          Double-click canvas to place items · Drag to move · Drag corners to resize
+          Double-click canvas to place items · Drag to move with soft snap · Hold Alt to bypass · Drag corners to resize
         </span>
       </header>
 

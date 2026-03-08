@@ -39,6 +39,39 @@ async function getResult(page: Page): Promise<InferenceResult> {
   return JSON.parse(dataAttr!) as InferenceResult
 }
 
+async function getItems(page: Page): Promise<Array<{ id: string; x: number; y: number; width: number; height: number }>> {
+  return page.evaluate(() => {
+    const store = (window as unknown as Record<string, unknown>)['__canvasStore'] as {
+      getState: () => {
+        items: Array<{ id: string; x: number; y: number; width: number; height: number }>
+      }
+    }
+    return store.getState().items
+  })
+}
+
+async function dragItem(page: Page, itemId: string, deltaX: number, deltaY: number, options?: { alt?: boolean }) {
+  const item = page.locator(`[data-item-id="${itemId}"]`)
+  const box = await item.boundingBox()
+  if (!box) throw new Error(`Item ${itemId} is not visible`)
+
+  const startX = box.x + box.width / 2
+  const startY = box.y + box.height / 2
+
+  if (options?.alt) {
+    await page.keyboard.down('Alt')
+  }
+
+  await page.mouse.move(startX, startY)
+  await page.mouse.down()
+  await page.mouse.move(startX + deltaX, startY + deltaY)
+  await page.mouse.up()
+
+  if (options?.alt) {
+    await page.keyboard.up('Alt')
+  }
+}
+
 // ─── Basic tests ──────────────────────────────────────────────────────────────
 
 test('app loads without errors', async ({ page }) => {
@@ -56,6 +89,27 @@ test('placing items shows inference output', async ({ page }) => {
   const result = await getResult(page)
   expect(result.primary).toBeDefined()
   expect(result.primary.css).toContain('display:')
+})
+
+test('dragging near the canvas edge clamps item bounds with and without Alt bypass', async ({ page }) => {
+  await page.goto('/')
+  await placeItems(page, [
+    { x: 700, y: 500, w: 80, h: 80 },
+  ])
+
+  await dragItem(page, '0', 200, 200)
+  let [item] = await getItems(page)
+  expect(item.x).toBe(720)
+  expect(item.y).toBe(520)
+
+  await placeItems(page, [
+    { x: 700, y: 500, w: 80, h: 80 },
+  ])
+
+  await dragItem(page, '0', 200, 200, { alt: true })
+  ;[item] = await getItems(page)
+  expect(item.x).toBe(720)
+  expect(item.y).toBe(520)
 })
 
 // ─── Grid detection ───────────────────────────────────────────────────────────
@@ -91,6 +145,63 @@ test('plus-shape detected as grid with correct occupancy', async ({ page }) => {
   expect(result.occupancy[0]).toHaveLength(3)
   // Center row is fully filled
   expect(result.occupancy[1].every((cell) => cell !== null)).toBe(true)
+})
+
+test('low-confidence nudge stays hidden for sparse grid shapes', async ({ page }) => {
+  await page.goto('/')
+
+  const sparseGridShapes: Record<string, Square[]> = {
+    plus: [
+      { x: 90, y: 0, w: 80, h: 80 },
+      { x: 0, y: 90, w: 80, h: 80 },
+      { x: 90, y: 90, w: 80, h: 80 },
+      { x: 180, y: 90, w: 80, h: 80 },
+      { x: 90, y: 180, w: 80, h: 80 },
+    ],
+    t: [
+      { x: 0, y: 0, w: 80, h: 80 },
+      { x: 90, y: 0, w: 80, h: 80 },
+      { x: 180, y: 0, w: 80, h: 80 },
+      { x: 90, y: 90, w: 80, h: 80 },
+      { x: 90, y: 180, w: 80, h: 80 },
+    ],
+    l: [
+      { x: 0, y: 0, w: 80, h: 80 },
+      { x: 0, y: 90, w: 80, h: 80 },
+      { x: 0, y: 180, w: 80, h: 80 },
+      { x: 90, y: 180, w: 80, h: 80 },
+      { x: 180, y: 180, w: 80, h: 80 },
+    ],
+  }
+
+  const nudgeBanner = page.getByText("Composition doesn't map to a CSS layout model")
+  for (const [shapeName, squares] of Object.entries(sparseGridShapes)) {
+    await placeItems(page, squares)
+    const result = await getResult(page)
+    expect(result.primary.type, `${shapeName} should resolve as grid`).toBe('grid')
+    expect(result.primary.confidence, `${shapeName} should clear nudge threshold`).toBeGreaterThanOrEqual(0.25)
+    await expect(nudgeBanner, `${shapeName} should not show low-confidence nudge`).toHaveCount(0)
+  }
+})
+
+test('ambiguous single-row layouts show the alternate popover instead of the low-confidence nudge', async ({ page }) => {
+  await page.goto('/')
+  await placeItems(page, [
+    { x: 0, y: 0, w: 80, h: 80 },
+    { x: 90, y: 0, w: 80, h: 80 },
+    { x: 180, y: 0, w: 80, h: 80 },
+  ])
+
+  const result = await getResult(page)
+  expect(result.primary.type).toBe('flex')
+  expect(result.primary.confidence).toBeGreaterThanOrEqual(0.25)
+  expect(result.alternate?.confidence).toBeGreaterThan(0.3)
+
+  await expect(page.getByText("Composition doesn't map to a CSS layout model")).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Ambiguous — see alternatives' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Ambiguous — see alternatives' }).click()
+  await expect(page.getByText('Layout Candidates')).toBeVisible()
 })
 
 // ─── Flex detection ───────────────────────────────────────────────────────────

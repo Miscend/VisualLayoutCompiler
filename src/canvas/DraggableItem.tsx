@@ -1,5 +1,6 @@
 import React, { useRef } from 'react'
 import type { Item } from '../types'
+import { applySoftSnap } from './snapping'
 import { useCanvasStore } from './useCanvasStore'
 
 type Handle = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw' | 'move'
@@ -18,12 +19,27 @@ const HANDLE_CURSORS: Record<Handle, string> = {
 
 const MIN_SIZE = 20
 
+function clampToCanvas(position: number, size: number, canvasSize: number): number {
+  return Math.max(0, Math.min(canvasSize - size, position))
+}
+
 type Props = {
   item: Item
 }
 
 export function DraggableItem({ item }: Props) {
-  const { updateItem, setSelected, selectedId, removeItem } = useCanvasStore()
+  const {
+    items,
+    canvasWidth,
+    canvasHeight,
+    updateItem,
+    setSelected,
+    selectedId,
+    removeItem,
+    setSnapGuides,
+    setSnapSuggestion,
+    clearSnapGuides,
+  } = useCanvasStore()
   const isSelected = selectedId === item.id
 
   const dragRef = useRef<{
@@ -54,9 +70,25 @@ export function DraggableItem({ item }: Props) {
     let { x, y, width, height } = startItem
 
     if (handle === 'move') {
-      x = Math.max(0, startItem.x + dx)
-      y = Math.max(0, startItem.y + dy)
+      const proposedX = clampToCanvas(startItem.x + dx, width, canvasWidth)
+      const proposedY = clampToCanvas(startItem.y + dy, height, canvasHeight)
+
+      if (e.altKey) {
+        x = proposedX
+        y = proposedY
+        clearSnapGuides()
+      } else {
+        const snapResult = applySoftSnap(
+          { x: proposedX, y: proposedY, width: startItem.width, height: startItem.height },
+          items.filter((candidate) => candidate.id !== item.id),
+        )
+        x = clampToCanvas(snapResult.x, width, canvasWidth)
+        y = clampToCanvas(snapResult.y, height, canvasHeight)
+        setSnapGuides(snapResult.guides)
+        setSnapSuggestion(snapResult.suggestion)
+      }
     } else {
+      clearSnapGuides()
       if (handle.includes('e')) width = Math.max(MIN_SIZE, startItem.width + dx)
       if (handle.includes('s')) height = Math.max(MIN_SIZE, startItem.height + dy)
       if (handle.includes('w')) {
@@ -76,6 +108,7 @@ export function DraggableItem({ item }: Props) {
 
   const handlePointerUp = () => {
     dragRef.current = null
+    clearSnapGuides()
   }
 
   const handles: Handle[] = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']
@@ -95,6 +128,7 @@ export function DraggableItem({ item }: Props) {
         background: isSelected ? '#eff6ff' : '#f1f5f9',
         cursor: 'move',
         userSelect: 'none',
+        touchAction: 'none',
       }}
       onPointerDown={(e) => handlePointerDown(e, 'move')}
       onPointerMove={handlePointerMove}

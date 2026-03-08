@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { nanoid } from 'nanoid'
 import type { Item, UserConstraints, BreakpointSnapshot } from '../types'
+import type { SnapGuide, SnapSuggestion } from './snapping'
 
 type CanvasState = {
   items: Item[]
@@ -9,6 +10,8 @@ type CanvasState = {
   selectedId: string | null
   userConstraints: UserConstraints
   breakpoints: BreakpointSnapshot[]
+  snapGuides: SnapGuide[]
+  snapSuggestion?: SnapSuggestion
 
   addItem: (x: number, y: number) => void
   updateItem: (id: string, patch: Partial<Omit<Item, 'id'>>) => void
@@ -20,6 +23,9 @@ type CanvasState = {
   captureBreakpoint: (snapshot: BreakpointSnapshot) => void
   removeBreakpoint: (width: number) => void
   clearBreakpoints: () => void
+  setSnapGuides: (guides: SnapGuide[]) => void
+  clearSnapGuides: () => void
+  setSnapSuggestion: (suggestion?: SnapSuggestion) => void
 }
 
 export const useCanvasStore = create<CanvasState>((set) => ({
@@ -29,6 +35,8 @@ export const useCanvasStore = create<CanvasState>((set) => ({
   selectedId: null,
   userConstraints: {},
   breakpoints: [],
+  snapGuides: [],
+  snapSuggestion: undefined,
 
   addItem: (x, y) =>
     set((state) => ({
@@ -71,6 +79,12 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     set((state) => ({ breakpoints: state.breakpoints.filter((b) => b.width !== width) })),
 
   clearBreakpoints: () => set({ breakpoints: [] }),
+
+  setSnapGuides: (guides) => set({ snapGuides: guides }),
+
+  clearSnapGuides: () => set({ snapGuides: [], snapSuggestion: undefined }),
+
+  setSnapSuggestion: (suggestion) => set({ snapSuggestion: suggestion }),
 }))
 
 // Expose store in dev mode for Playwright tests

@@ -78,7 +78,7 @@ export type LayoutCandidate = {
   type: 'grid' | 'flex'
   layout: GridLayout | FlexLayout
   css: string
-  confidence: number   // 0.0–1.0
+  confidence: number   // 0.0–1.0 reliability score; calibrated for stable UI thresholds, not a probability
 }
 
 export type InferenceResult = {
