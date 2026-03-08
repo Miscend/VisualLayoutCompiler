@@ -111,6 +111,32 @@ describe('decide', () => {
     expect(result.winner).toBe('flex')
   })
 
+  it('returns grid for sparse aligned 3+2 with wide gaps', () => {
+    const items = [
+      makeItem('a', 0, 0),
+      makeItem('b', 180, 0),
+      makeItem('c', 360, 0),
+      makeItem('d', 0, 120),
+      makeItem('e', 180, 120),
+    ]
+    const result = runDecide(items)
+    expect(result.winner).toBe('grid')
+    expect(result.gridScore).toBeGreaterThan(result.flexScore)
+  })
+
+  it('returns flex for wrapped 3+2 with tight gaps', () => {
+    const items = [
+      makeItem('a', 0, 0),
+      makeItem('b', 90, 0),
+      makeItem('c', 180, 0),
+      makeItem('d', 0, 120),
+      makeItem('e', 90, 120),
+    ]
+    const result = runDecide(items)
+    expect(result.winner).toBe('flex')
+    expect(result.flexScore).toBeGreaterThan(result.gridScore)
+  })
+
   // ── New tests: shape heuristics ───────────────────────────────────────────
 
   it('returns grid for partial T-shape (3 top + 1 center, 4 items)', () => {

@@ -9,6 +9,12 @@ export type DecisionResult = {
   flexScore: number
 }
 
+function interpolate(value: number, start: number, end: number): number {
+  if (start === end) return value >= end ? 1 : 0
+  const t = (value - start) / (end - start)
+  return Math.min(1, Math.max(0, t))
+}
+
 /**
  * Decide between grid and flex using a weighted additive scoring system.
  *
@@ -17,6 +23,7 @@ export type DecisionResult = {
  * - 2D arrangement → grid bias (proportional to cross-row alignment)
  * - Cross-row column alignment → strong grid signal
  * - Uniform gap pattern → grid signal
+ * - Large main-axis gaps relative to item width → grid signal
  * - Row count uniformity → grid if same, flex if ragged
  * - Tail-missing rows → flex-wrap signal
  */
@@ -108,6 +115,7 @@ export function decide(
 
   // Gap uniformity within rows — uniform gaps in each row favor grid structure
   const allRowGapVars: number[] = []
+  const rowGapRatios: number[] = []
   for (const group of rowGroups) {
     if (group.length < 2) continue
     const sorted = [...group].sort((a, b) => a.x - b.x)
@@ -119,11 +127,27 @@ export function decide(
       const medGap = median(gaps)
       const normalizedVar = medGap > 0 ? variance(gaps) / (medGap * medGap) : 0
       allRowGapVars.push(normalizedVar)
+
+      const medianItemWidth = median(sorted.map((item) => item.width))
+      if (medianItemWidth > 0) {
+        rowGapRatios.push(medGap / medianItemWidth)
+      }
     }
   }
   const avgGapVar = allRowGapVars.length > 0 ? mean(allRowGapVars) : 0
   if (avgGapVar < 0.1) {
-    gridScore += 20  // was 15
+    gridScore += 20
+  }
+
+  const gapRatio = rowGapRatios.length > 0 ? median(rowGapRatios) : 0
+  const flexGapSignal = 10 * (1 - interpolate(gapRatio, 0.4, 0.7))
+  const gridGapSignal = 20 * interpolate(gapRatio, 0.7, 1.0)
+  flexScore += flexGapSignal
+  gridScore += gridGapSignal
+
+  if (gapRatio > 0) {
+    // Slightly damp the low-gap flex bias when rows are visibly sparse.
+    flexScore -= 2 * interpolate(gapRatio, 1.0, 1.4)
   }
 
   // Row count uniformity — all rows same item count → grid, ragged → flex
@@ -161,7 +185,7 @@ export function decide(
         }
       }
       if (packedFromLeft) {
-        flexScore += 20
+        flexScore += 8
       } else {
         // Short row sits in interior columns (NOT packed from left).
         // Only award the sparse-grid bonus when there is actual cross-row column alignment:
@@ -169,7 +193,7 @@ export function decide(
         // Without this guard, a right-aligned or centered flex-wrap row whose items
         // happen to land near a column position would be misclassified as grid.
         if (crossRowAlignment > 0.25) {
-          gridScore += 30
+          gridScore += 8
         }
       }
     }
