@@ -1,0 +1,76 @@
+[
+  {
+    "name": "2x2-grid",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 0, "y": 0, "w": 80, "h": 80},
+      {"x": 90, "y": 0, "w": 80, "h": 80},
+      {"x": 0, "y": 90, "w": 80, "h": 80},
+      {"x": 90, "y": 90, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid",
+      "cols": 2,
+      "rows": 2,
+      "filled": 4,
+      "total": 4,
+      "occupancy": [
+        [true, true],
+        [true, true]
+      ]
+    }
+  },
+  {
+    "name": "3x3-grid",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 0, "y": 0, "w": 80, "h": 80},
+      {"x": 90, "y": 0, "w": 80, "h": 80},
+      {"x": 180, "y": 0, "w": 80, "h": 80},
+      {"x": 0, "y": 90, "w": 80, "h": 80},
+      {"x": 90, "y": 90, "w": 80, "h": 80},
+      {"x": 180, "y": 90, "w": 80, "h": 80},
+      {"x": 0, "y": 180, "w": 80, "h": 80},
+      {"x": 90, "y": 180, "w": 80, "h": 80},
+      {"x": 180, "y": 180, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid",
+      "cols": 3,
+      "rows": 3,
+      "filled": 9,
+      "total": 9,
+      "occupancy": [
+        [true, true, true],
+        [true, true, true],
+        [true, true, true]
+      ]
+    }
+  },
+  {
+    "name": "2x3-grid",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 0, "y": 0, "w": 80, "h": 80},
+      {"x": 90, "y": 0, "w": 80, "h": 80},
+      {"x": 180, "y": 0, "w": 80, "h": 80},
+      {"x": 0, "y": 90, "w": 80, "h": 80},
+      {"x": 90, "y": 90, "w": 80, "h": 80},
+      {"x": 180, "y": 90, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid",
+      "cols": 3,
+      "rows": 2,
+      "filled": 6,
+      "total": 6,
+      "occupancy": [
+        [true, true, true],
+        [true, true, true]
+      ]
+    }
+  }
+]

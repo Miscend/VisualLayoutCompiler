@@ -1,0 +1,18 @@
+[
+  {
+    "name": "flex-column-4-items",
+    "canvasWidth": 300,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 110, "y": 0, "w": 80, "h": 80},
+      {"x": 110, "y": 90, "w": 80, "h": 80},
+      {"x": 110, "y": 180, "w": 80, "h": 80},
+      {"x": 110, "y": 270, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "flex",
+      "direction": "column",
+      "wrap": "nowrap"
+    }
+  }
+]

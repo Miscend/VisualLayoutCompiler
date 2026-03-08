@@ -1,0 +1,65 @@
+[
+  {
+    "name": "3x3-grid-1px-offset",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "description": "3x3 grid with items offset by 1px — should still be detected as grid",
+    "squares": [
+      {"x": 1, "y": 0, "w": 80, "h": 80},
+      {"x": 91, "y": 1, "w": 80, "h": 80},
+      {"x": 180, "y": 0, "w": 80, "h": 80},
+      {"x": 0, "y": 90, "w": 80, "h": 80},
+      {"x": 90, "y": 91, "w": 80, "h": 80},
+      {"x": 181, "y": 90, "w": 80, "h": 80},
+      {"x": 0, "y": 180, "w": 80, "h": 80},
+      {"x": 90, "y": 180, "w": 80, "h": 80},
+      {"x": 180, "y": 181, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid"
+    }
+  },
+  {
+    "name": "3x3-grid-3px-offset",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "description": "3x3 grid with items offset by 3px — should still be detected as grid",
+    "squares": [
+      {"x": 3, "y": 0, "w": 80, "h": 80},
+      {"x": 90, "y": 3, "w": 80, "h": 80},
+      {"x": 183, "y": 0, "w": 80, "h": 80},
+      {"x": 0, "y": 90, "w": 80, "h": 80},
+      {"x": 93, "y": 90, "w": 80, "h": 80},
+      {"x": 180, "y": 93, "w": 80, "h": 80},
+      {"x": 3, "y": 183, "w": 80, "h": 80},
+      {"x": 90, "y": 180, "w": 80, "h": 80},
+      {"x": 180, "y": 180, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid"
+    }
+  },
+  {
+    "name": "degenerate-single-item",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 200, "y": 200, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "flex"
+    }
+  },
+  {
+    "name": "degenerate-two-items",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 0, "y": 0, "w": 80, "h": 80},
+      {"x": 90, "y": 0, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "flex"
+    }
+  }
+]

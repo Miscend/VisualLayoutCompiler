@@ -1,0 +1,18 @@
+[
+  {
+    "name": "flex-wrap-ragged-rows",
+    "canvasWidth": 500,
+    "canvasHeight": 400,
+    "squares": [
+      {"x": 0, "y": 0, "w": 80, "h": 80},
+      {"x": 90, "y": 0, "w": 80, "h": 80},
+      {"x": 180, "y": 0, "w": 80, "h": 80},
+      {"x": 0, "y": 100, "w": 80, "h": 80},
+      {"x": 90, "y": 100, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "flex",
+      "wrap": "wrap"
+    }
+  }
+]

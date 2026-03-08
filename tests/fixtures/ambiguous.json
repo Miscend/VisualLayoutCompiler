@@ -1,0 +1,15 @@
+[
+  {
+    "name": "single-row-equal-items",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 0, "y": 0, "w": 80, "h": 80},
+      {"x": 90, "y": 0, "w": 80, "h": 80},
+      {"x": 180, "y": 0, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "alternateConfidenceMin": 0.3
+    }
+  }
+]
