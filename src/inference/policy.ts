@@ -98,14 +98,23 @@ export type InferencePolicy = {
   }
 }
 
+export type CanonicalizationPolicy = {
+  minScoreGain: number
+  maxLiteralPrimaryConfidence: number
+  maxAverageMovementPx: number
+  maxSingleItemMovementPx: number
+}
+
 export const defaultClassifierConfig: ClassifierConfig = {
   uniformAlignmentMin: 0.5,
   sparseReuseMin: 3,
   sparseAlignmentMin: 0.4,
   weakSparseItemCountMax: 8,
-  weakSparseAlignmentMax: 0.34,
-  weakSparseDominantAxisMax: 2,
   weakSparseColumnReuseMax: 2,
+  weakSparsePairwiseAlignmentMax: 0.45,
+  weakSparseTotalWeaknessMin: 2.05,
+  weakSparseBucketWeaknessMin: 0.55,
+  weakSparseMinBadBuckets: 2,
 }
 
 export const defaultInferencePolicy: InferencePolicy = {
@@ -172,4 +181,11 @@ export const defaultInferencePolicy: InferencePolicy = {
     leadingGapBand: { start: 0.4, end: 0.7 },
     nonLeadingGapBand: { start: 0.7, end: 1.0 },
   },
+}
+
+export const defaultCanonicalizationPolicy: CanonicalizationPolicy = {
+  minScoreGain: 8,
+  maxLiteralPrimaryConfidence: 0.58,
+  maxAverageMovementPx: 110,
+  maxSingleItemMovementPx: 160,
 }

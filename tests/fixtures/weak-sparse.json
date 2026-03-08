@@ -1,0 +1,115 @@
+[
+  {
+    "name": "triangle-3-items",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 90, "y": 0, "w": 80, "h": 80},
+      {"x": 0, "y": 90, "w": 80, "h": 80},
+      {"x": 180, "y": 90, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid",
+      "cols": 2,
+      "rows": 2,
+      "canonicalApplied": true,
+      "templateFamily": "balanced-grid",
+      "confidenceMin": 0.25
+    }
+  },
+  {
+    "name": "hollow-diamond-4-items",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 90, "y": 0, "w": 80, "h": 80},
+      {"x": 0, "y": 90, "w": 80, "h": 80},
+      {"x": 180, "y": 90, "w": 80, "h": 80},
+      {"x": 90, "y": 180, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid",
+      "cols": 2,
+      "rows": 2,
+      "canonicalApplied": true,
+      "templateFamily": "balanced-grid",
+      "confidenceMin": 0.25
+    }
+  },
+  {
+    "name": "translated-hollow-diamond-4-items",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 390, "y": 200, "w": 80, "h": 80},
+      {"x": 300, "y": 290, "w": 80, "h": 80},
+      {"x": 480, "y": 290, "w": 80, "h": 80},
+      {"x": 390, "y": 380, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid",
+      "cols": 2,
+      "rows": 2,
+      "canonicalApplied": true,
+      "templateFamily": "balanced-grid",
+      "confidenceMin": 0.25
+    }
+  },
+  {
+    "name": "offset-diamond-4-items",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 120, "y": 10, "w": 80, "h": 80},
+      {"x": 10, "y": 110, "w": 80, "h": 80},
+      {"x": 230, "y": 100, "w": 80, "h": 80},
+      {"x": 110, "y": 220, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid",
+      "cols": 2,
+      "rows": 2,
+      "canonicalApplied": true,
+      "templateFamily": "balanced-grid",
+      "confidenceMin": 0.25
+    }
+  },
+  {
+    "name": "wide-sparse-cross-4-items",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 140, "y": 0, "w": 80, "h": 80},
+      {"x": 0, "y": 130, "w": 80, "h": 80},
+      {"x": 280, "y": 130, "w": 80, "h": 80},
+      {"x": 140, "y": 280, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid",
+      "cols": 3,
+      "rows": 2,
+      "canonicalApplied": true,
+      "templateFamily": "hero-with-supporting-items",
+      "confidenceMin": 0.25
+    }
+  },
+  {
+    "name": "staggered-kite-4-items",
+    "canvasWidth": 800,
+    "canvasHeight": 600,
+    "squares": [
+      {"x": 100, "y": 0, "w": 80, "h": 80},
+      {"x": 0, "y": 105, "w": 80, "h": 80},
+      {"x": 210, "y": 120, "w": 80, "h": 80},
+      {"x": 130, "y": 255, "w": 80, "h": 80}
+    ],
+    "expect": {
+      "type": "grid",
+      "cols": 2,
+      "rows": 2,
+      "canonicalApplied": true,
+      "templateFamily": "balanced-grid",
+      "confidenceMin": 0.25
+    }
+  }
+]

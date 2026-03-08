@@ -172,6 +172,41 @@ test('low-confidence nudge stays hidden for sparse grid shapes', async ({ page }
       { x: 90, y: 180, w: 80, h: 80 },
       { x: 180, y: 180, w: 80, h: 80 },
     ],
+    triangle: [
+      { x: 90, y: 0, w: 80, h: 80 },
+      { x: 0, y: 90, w: 80, h: 80 },
+      { x: 180, y: 90, w: 80, h: 80 },
+    ],
+    hollowDiamond: [
+      { x: 90, y: 0, w: 80, h: 80 },
+      { x: 0, y: 90, w: 80, h: 80 },
+      { x: 180, y: 90, w: 80, h: 80 },
+      { x: 90, y: 180, w: 80, h: 80 },
+    ],
+    translatedHollowDiamond: [
+      { x: 390, y: 200, w: 80, h: 80 },
+      { x: 300, y: 290, w: 80, h: 80 },
+      { x: 480, y: 290, w: 80, h: 80 },
+      { x: 390, y: 380, w: 80, h: 80 },
+    ],
+    offsetDiamond: [
+      { x: 120, y: 10, w: 80, h: 80 },
+      { x: 10, y: 110, w: 80, h: 80 },
+      { x: 230, y: 100, w: 80, h: 80 },
+      { x: 110, y: 220, w: 80, h: 80 },
+    ],
+    wideSparseCross: [
+      { x: 140, y: 0, w: 80, h: 80 },
+      { x: 0, y: 130, w: 80, h: 80 },
+      { x: 280, y: 130, w: 80, h: 80 },
+      { x: 140, y: 280, w: 80, h: 80 },
+    ],
+    staggeredKite: [
+      { x: 100, y: 0, w: 80, h: 80 },
+      { x: 0, y: 105, w: 80, h: 80 },
+      { x: 210, y: 120, w: 80, h: 80 },
+      { x: 130, y: 255, w: 80, h: 80 },
+    ],
   }
 
   const nudgeBanner = page.getByText("Composition doesn't map to a CSS layout model")
@@ -181,6 +216,100 @@ test('low-confidence nudge stays hidden for sparse grid shapes', async ({ page }
     expect(result.primary.type, `${shapeName} should resolve as grid`).toBe('grid')
     expect(result.primary.confidence, `${shapeName} should clear nudge threshold`).toBeGreaterThanOrEqual(0.25)
     await expect(nudgeBanner, `${shapeName} should not show low-confidence nudge`).toHaveCount(0)
+  }
+})
+
+test('weak sparse shapes surface canonicalized grid regressions in the browser', async ({ page }) => {
+  await page.goto('/')
+
+  const weakSparseCases: Record<string, {
+    squares: Square[]
+    expectedCols: number
+    expectedRows: number
+    expectedTemplate: string
+  }> = {
+    triangle: {
+      squares: [
+        { x: 90, y: 0, w: 80, h: 80 },
+        { x: 0, y: 90, w: 80, h: 80 },
+        { x: 180, y: 90, w: 80, h: 80 },
+      ],
+      expectedCols: 2,
+      expectedRows: 2,
+      expectedTemplate: 'balanced-grid',
+    },
+    hollowDiamond: {
+      squares: [
+        { x: 90, y: 0, w: 80, h: 80 },
+        { x: 0, y: 90, w: 80, h: 80 },
+        { x: 180, y: 90, w: 80, h: 80 },
+        { x: 90, y: 180, w: 80, h: 80 },
+      ],
+      expectedCols: 2,
+      expectedRows: 2,
+      expectedTemplate: 'balanced-grid',
+    },
+    translatedHollowDiamond: {
+      squares: [
+        { x: 390, y: 200, w: 80, h: 80 },
+        { x: 300, y: 290, w: 80, h: 80 },
+        { x: 480, y: 290, w: 80, h: 80 },
+        { x: 390, y: 380, w: 80, h: 80 },
+      ],
+      expectedCols: 2,
+      expectedRows: 2,
+      expectedTemplate: 'balanced-grid',
+    },
+    offsetDiamond: {
+      squares: [
+        { x: 120, y: 10, w: 80, h: 80 },
+        { x: 10, y: 110, w: 80, h: 80 },
+        { x: 230, y: 100, w: 80, h: 80 },
+        { x: 110, y: 220, w: 80, h: 80 },
+      ],
+      expectedCols: 2,
+      expectedRows: 2,
+      expectedTemplate: 'balanced-grid',
+    },
+    wideSparseCross: {
+      squares: [
+        { x: 140, y: 0, w: 80, h: 80 },
+        { x: 0, y: 130, w: 80, h: 80 },
+        { x: 280, y: 130, w: 80, h: 80 },
+        { x: 140, y: 280, w: 80, h: 80 },
+      ],
+      expectedCols: 3,
+      expectedRows: 2,
+      expectedTemplate: 'hero-with-supporting-items',
+    },
+    staggeredKite: {
+      squares: [
+        { x: 100, y: 0, w: 80, h: 80 },
+        { x: 0, y: 105, w: 80, h: 80 },
+        { x: 210, y: 120, w: 80, h: 80 },
+        { x: 130, y: 255, w: 80, h: 80 },
+      ],
+      expectedCols: 2,
+      expectedRows: 2,
+      expectedTemplate: 'balanced-grid',
+    },
+  }
+
+  for (const [shapeName, shape] of Object.entries(weakSparseCases)) {
+    await placeItems(page, shape.squares)
+    const result = await getResult(page)
+
+    expect(result.primary.type, `${shapeName} should resolve as grid`).toBe('grid')
+    expect(result.primary.confidence, `${shapeName} should avoid the low-confidence flex fallback`).toBeGreaterThanOrEqual(0.25)
+    expect(result.primary.debug?.canonicalization?.applied, `${shapeName} should be canonicalized`).toBe(true)
+    expect(result.primary.debug?.canonicalization?.templateFamily, `${shapeName} should use the expected canonical template`).toBe(shape.expectedTemplate)
+
+    const layout = result.primary.layout as GridLayout
+    expect(layout.columns.length, `${shapeName} columns`).toBe(shape.expectedCols)
+    expect(layout.rows.length, `${shapeName} rows`).toBe(shape.expectedRows)
+
+    await expect(page.getByText("Composition doesn't map to a CSS layout model")).toHaveCount(0)
+    await page.screenshot({ path: `tests/screenshots/weak-sparse-${shapeName}.png` })
   }
 })
 

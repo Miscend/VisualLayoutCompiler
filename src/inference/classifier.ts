@@ -15,15 +15,27 @@ export type ClassifierConfig = {
   sparseReuseMin: number
   sparseAlignmentMin: number
   weakSparseItemCountMax: number
-  weakSparseAlignmentMax: number
-  weakSparseDominantAxisMax: number
   weakSparseColumnReuseMax: number
+  weakSparsePairwiseAlignmentMax: number
+  weakSparseTotalWeaknessMin: number
+  weakSparseBucketWeaknessMin: number
+  weakSparseMinBadBuckets: number
 }
 
 export function classifyPattern(
   features: InferenceFeatures,
   config: ClassifierConfig,
 ): PatternClass {
+  const weaknessBuckets = [
+    features.alignmentWeakness,
+    features.compactnessWeakness,
+    features.narrativeWeakness,
+    features.stabilityWeakness,
+  ]
+  const badBucketCount = weaknessBuckets.filter(
+    (value) => value >= config.weakSparseBucketWeaknessMin,
+  ).length
+
   if (
     features.allSameCount &&
     features.crossRowAlignment >= config.uniformAlignmentMin
@@ -32,14 +44,14 @@ export function classifyPattern(
   }
 
   if (
-    features.numItems >= 4 &&
+    features.numItems >= 3 &&
     features.numItems <= config.weakSparseItemCountMax &&
     !features.hasDominantRow &&
     !features.hasDominantColumn &&
-    features.crossRowAlignment <= config.weakSparseAlignmentMax &&
-    features.maxItemsPerRow <= config.weakSparseDominantAxisMax &&
-    features.maxItemsPerCol <= config.weakSparseDominantAxisMax &&
     features.maxColumnReuse <= config.weakSparseColumnReuseMax &&
+    features.pairwiseAlignmentDensity <= config.weakSparsePairwiseAlignmentMax &&
+    features.totalWeakness >= config.weakSparseTotalWeaknessMin &&
+    badBucketCount >= config.weakSparseMinBadBuckets &&
     !features.hasFlexWrapStory &&
     features.numRows >= 2 &&
     features.numCols >= 2

@@ -7,6 +7,7 @@ import type {
 } from '../types'
 import {
   calibrateCandidateConfidences,
+  calibrateConfidence,
   defaultConfidenceCalibrationConfig,
 } from './calibration'
 import { materializeGridLayoutItems, maybeCanonicalizeWeakSparseGrid } from './canonicalize'
@@ -17,7 +18,11 @@ import { emitCSS } from './emit'
 import { computeFeatures } from './features'
 import { inferFlex } from './flex'
 import { buildOccupancy } from './occupancy'
-import { defaultClassifierConfig, defaultInferencePolicy } from './policy'
+import {
+  defaultCanonicalizationPolicy,
+  defaultClassifierConfig,
+  defaultInferencePolicy,
+} from './policy'
 import { preprocess } from './preprocess'
 import { inferSizing } from './sizing'
 import { computeSpans, inferGaps } from './spans'
@@ -59,6 +64,13 @@ export function inferLayout(
   // ── Stage 3: Features / classify ───────────────────────────────────────────
   const features = computeFeatures(items, colTracks, rowTracks)
   const patternClass = classifyPattern(features, defaultClassifierConfig)
+  const baseLiteralDecision = decide(features, patternClass, defaultInferencePolicy)
+  const baseLiteralConfidence = calibrateConfidence(
+    baseLiteralDecision,
+    features,
+    patternClass,
+    defaultConfidenceCalibrationConfig,
+  )
 
   // ── Stage 4: Occupancy ──────────────────────────────────────────────────────
   const occupancy = buildOccupancy(items, colTracks, rowTracks, warnings)
@@ -106,11 +118,13 @@ export function inferLayout(
     canvasWidth,
     canvasHeight,
     mode: constraints?.canonicalization ?? 'auto',
+    literalPrimaryConfidence: baseLiteralConfidence.primary,
+    policy: defaultCanonicalizationPolicy,
   })
 
   let effectiveGridFeatures = features
   let effectiveGridPatternClass = patternClass
-  let gridDecision = decide(features, patternClass, defaultInferencePolicy)
+  let gridDecision = baseLiteralDecision
 
   if (canonicalizedGrid.debug.applied) {
     const canonicalItems = materializeGridLayoutItems(canonicalizedGrid.layout, items)
@@ -138,7 +152,7 @@ export function inferLayout(
         contributions: [],
         patternClass,
       }
-    : decide(features, patternClass, defaultInferencePolicy)
+    : baseLiteralDecision
 
   const gridCandidateDecision = canonicalizedGrid.debug.applied ? gridDecision : literalDecision
 

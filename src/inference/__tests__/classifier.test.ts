@@ -38,6 +38,29 @@ describe('classifyPattern', () => {
     expect(classifyPattern(features, defaultClassifierConfig)).toBe(PatternClass.WeakSparseGrid)
   })
 
+  it('classifies three-item triangles as weak-sparse-grid', () => {
+    const features = buildFeatures([
+      makeItem('a', 90, 0),
+      makeItem('b', 0, 90),
+      makeItem('c', 180, 90),
+    ])
+
+    expect(classifyPattern(features, defaultClassifierConfig)).toBe(PatternClass.WeakSparseGrid)
+  })
+
+  it('classifies staggered weak kites as weak-sparse-grid', () => {
+    const features = buildFeatures([
+      makeItem('a', 100, 0),
+      makeItem('b', 0, 105),
+      makeItem('c', 210, 120),
+      makeItem('d', 130, 255),
+    ])
+
+    expect(features.compactnessWeakness).toBeGreaterThan(0.35)
+    expect(features.totalWeakness).toBeGreaterThanOrEqual(defaultClassifierConfig.weakSparseTotalWeaknessMin)
+    expect(classifyPattern(features, defaultClassifierConfig)).toBe(PatternClass.WeakSparseGrid)
+  })
+
   it('classifies centered 4+2 wraps as flex-wrap', () => {
     const features = buildFeatures([
       makeItem('a', 0, 0),
@@ -59,5 +82,17 @@ describe('classifyPattern', () => {
     ])
 
     expect(classifyPattern(features, defaultClassifierConfig)).toBe(PatternClass.Ambiguous)
+  })
+
+  it('keeps sparse layouts with a strong row/column story out of weak-sparse-grid', () => {
+    const features = buildFeatures([
+      makeItem('a', 0, 0),
+      makeItem('b', 90, 0),
+      makeItem('c', 180, 0),
+      makeItem('d', 90, 90),
+    ])
+
+    expect(features.hasDominantRow).toBe(true)
+    expect(classifyPattern(features, defaultClassifierConfig)).not.toBe(PatternClass.WeakSparseGrid)
   })
 })

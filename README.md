@@ -30,8 +30,8 @@ The main entrypoint is [src/inference/index.ts](/Users/zimunda/Documents/project
 Pipeline summary:
 1. Preprocess input geometry.
 2. Detect column and row tracks.
-3. Compute structural features.
-4. Classify the pattern (`uniform-grid`, `sparse-grid`, `weak-sparse-grid`, `flex-wrap`, `ambiguous`).
+3. Compute structural features and raw weakness scores.
+4. Classify the pattern (`uniform-grid`, `sparse-grid`, `weak-sparse-grid`, `flex-wrap`, `ambiguous`) using policy thresholds.
 5. Build the literal grid candidate from detected occupancy.
 6. Canonicalize weak sparse grids when allowed.
 7. Score grid vs flex and calibrate candidate confidence.
@@ -46,12 +46,25 @@ Some small sparse shapes are bad fits for both flex-wrap and naive grid auto-pla
 
 For these cases, VisualCompiler can replace the literal sparse occupancy with a stronger canonical grid template.
 
+Weak sparse detection is intentionally generic rather than motif-specific. The feature layer computes raw geometry signals such as:
+- alignment weakness
+- compactness weakness
+- narrative weakness
+- stability weakness
+
+Those raw weakness scores live in [src/inference/features.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/features.ts). Policy concepts such as the bad-bucket cutoff and minimum weak-bucket count are applied later in [src/inference/classifier.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/classifier.ts), so retuning classifier thresholds does not change the geometry feature contract.
+
 Current behavior:
 - Activation is narrow and limited to `weak-sparse-grid` cases.
 - The canonicalizer compares the literal grid against a small template family.
 - Current template families are `balanced-grid`, `anchored-3col`, and `hero-with-supporting-items`.
 - Template assignment is geometry-driven, not item-array-order-driven.
 - Canonicalization only takes effect when the rescored canonical candidate still wins as `grid`.
+- The literal candidate must be below an explicit confidence threshold before rewriting is allowed.
+- The selected canonical assignment must stay within explicit canvas-space movement budgets:
+  average item movement in pixels and maximum single-item movement in pixels, both measured from the realized canonical grid layout anchored in the source shape's own frame.
+- Canonicalization still needs a material score gain over the literal layout to apply.
+- Translation alone should not change the movement gate for the same weak sparse shape.
 
 The implementation lives in [src/inference/canonicalize.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/canonicalize.ts).
 
@@ -85,9 +98,12 @@ The ambiguity/override UI surfaces canonicalization controls whenever a grid can
 
 Relevant coverage for the canonicalization layer:
 - [tests/inference.spec.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/tests/inference.spec.ts): fixture coverage and end-to-end inference assertions
+- [tests/fixtures/weak-sparse.json](/Users/zimunda/Documents/projects/javascript/VisualCompiler/tests/fixtures/weak-sparse.json): weak sparse regression fixtures including translated-shape cases
+- [src/inference/__tests__/canonicalize.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/canonicalize.test.ts): confidence-threshold, movement-budget, and translation-invariant movement gates
 - [src/inference/__tests__/index.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/index.test.ts): canonicalization merge behavior
 - [src/inference/__tests__/calibration.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/calibration.test.ts): per-candidate confidence calibration
 - [src/inference/__tests__/classifier.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/classifier.test.ts): weak sparse classification
+- [src/inference/__tests__/features.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/features.test.ts): raw weakness signal coverage
 
 Recommended verification before committing:
 - `npm run test:unit`

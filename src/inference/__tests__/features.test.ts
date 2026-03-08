@@ -30,6 +30,8 @@ describe('computeFeatures', () => {
     expect(features.tailWindowType).toBe('none')
     expect(features.hasFlexWrapStory).toBe(false)
     expect(features.defaultFlexDirection).toBe('row')
+    expect(features.totalWeakness).toBeLessThan(2.05)
+    expect(features.alignmentWeakness).toBeLessThan(0.55)
   })
 
   it('derives tail-window descriptors for centered wrap rows', () => {
@@ -82,5 +84,44 @@ describe('computeFeatures', () => {
     expect(features.hasDominantColumn).toBe(false)
     expect(features.hasFlexWrapStory).toBe(false)
     expect(features.crossRowAlignment).toBeLessThan(0.34)
+    expect(features.pairwiseAlignmentDensity).toBeLessThan(0.5)
+    expect(features.holeToItemRatio).toBeGreaterThanOrEqual(1)
+    expect(features.alignmentWeakness).toBeGreaterThan(0.55)
+    expect(features.compactnessWeakness).toBeGreaterThan(0.3)
+    expect(features.narrativeWeakness).toBeGreaterThan(0.55)
+    expect(features.totalWeakness).toBeGreaterThanOrEqual(2.05)
+  })
+
+  it('captures three-item triangle structure as weak sparse geometry', () => {
+    const features = buildFeatures([
+      makeItem('a', 90, 0),
+      makeItem('b', 0, 90),
+      makeItem('c', 180, 90),
+    ])
+
+    expect(features.numItems).toBe(3)
+    expect(features.itemsPerRow).toEqual([1, 2])
+    expect(features.itemsPerCol).toEqual([1, 1, 1])
+    expect(features.hasDominantRow).toBe(false)
+    expect(features.hasDominantColumn).toBe(false)
+    expect(features.hasFlexWrapStory).toBe(false)
+    expect(features.crossRowAlignment).toBe(0)
+    expect(features.nearSymmetryWithoutAnchor).toBeGreaterThan(0.5)
+    expect(features.alignmentWeakness).toBeGreaterThan(0.55)
+    expect(features.narrativeWeakness).toBeGreaterThan(0.55)
+    expect(features.totalWeakness).toBeGreaterThanOrEqual(2.05)
+  })
+
+  it('flags outlier-driven sparse inflation as compactness and stability weakness', () => {
+    const features = buildFeatures([
+      makeItem('a', 0, 0),
+      makeItem('b', 90, 0),
+      makeItem('c', 0, 90),
+      makeItem('d', 420, 180),
+    ])
+
+    expect(features.singleItemEnvelopeExpansion).toBeGreaterThan(0.35)
+    expect(features.compactnessWeakness).toBeGreaterThan(0.4)
+    expect(features.stabilityWeakness).toBeGreaterThan(0.4)
   })
 })

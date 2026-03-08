@@ -52,6 +52,7 @@ import flexColumn from './fixtures/flex-column.json'
 import flexWrap from './fixtures/flex-wrap.json'
 import ambiguous from './fixtures/ambiguous.json'
 import adversarial from './fixtures/adversarial.json'
+import weakSparse from './fixtures/weak-sparse.json'
 
 type Square = { x: number; y: number; w: number; h: number }
 
@@ -186,6 +187,23 @@ describe('adversarial fixtures', () => {
   }
 })
 
+describe('weak-sparse fixtures', () => {
+  for (const fixture of weakSparse) {
+    const f = fixture as typeof weakSparse[0]
+    it(f.name, () => {
+      const result = inferLayout(toItems(f.squares), f.canvasWidth, f.canvasHeight)
+      expect(result.primary.type).toBe(f.expect.type)
+
+      const layout = result.primary.layout as GridLayout
+      expect(layout.columns.length).toBe(f.expect.cols)
+      expect(layout.rows.length).toBe(f.expect.rows)
+      expect(result.primary.confidence).toBeGreaterThanOrEqual(f.expect.confidenceMin)
+      expect(result.primary.debug?.canonicalization?.applied).toBe(f.expect.canonicalApplied)
+      expect(result.primary.debug?.canonicalization?.templateFamily).toBe(f.expect.templateFamily)
+    })
+  }
+})
+
 // ─── Stage 10: Override unit tests ───────────────────────────────────────────
 
 describe('override: forceType', () => {
@@ -265,12 +283,33 @@ describe('override: justifyContent', () => {
 })
 
 describe('weak sparse canonicalization', () => {
+  const triangle: Item[] = [
+    { id: '0', x: 90, y: 0, width: 80, height: 80 },
+    { id: '1', x: 0, y: 90, width: 80, height: 80 },
+    { id: '2', x: 180, y: 90, width: 80, height: 80 },
+  ]
   const hollowDiamond: Item[] = [
     { id: '0', x: 90, y: 0, width: 80, height: 80 },
     { id: '1', x: 0, y: 90, width: 80, height: 80 },
     { id: '2', x: 180, y: 90, width: 80, height: 80 },
     { id: '3', x: 90, y: 180, width: 80, height: 80 },
   ]
+  const translatedHollowDiamond: Item[] = hollowDiamond.map((item) => ({
+    ...item,
+    x: item.x + 300,
+    y: item.y + 200,
+  }))
+
+  it('improves the three-item triangle over literal inference', () => {
+    const result = inferLayout(triangle, 800, 600)
+    const literal = inferLayout(triangle, 800, 600, { canonicalization: 'literal' })
+
+    expect(result.primary.type).toBe('grid')
+    expect((result.primary.layout as GridLayout).columns.length).toBe(2)
+    expect((result.primary.layout as GridLayout).rows.length).toBe(2)
+    expect(result.primary.debug?.canonicalization?.applied).toBe(true)
+    expect(result.primary.confidence).toBeGreaterThan(literal.primary.confidence)
+  })
 
   it('canonicalizes weak hollow diamonds into a stronger compact grid', () => {
     const result = inferLayout(hollowDiamond, 800, 600)
@@ -286,6 +325,19 @@ describe('weak sparse canonicalization', () => {
     expect(result.occupancy).toHaveLength(2)
     expect(result.occupancy[0]).toHaveLength(2)
     expect(result.occupancy.flat().filter(Boolean)).toHaveLength(4)
+  })
+
+  it('treats translated weak diamonds like the same canonical weak shape', () => {
+    const base = inferLayout(hollowDiamond, 800, 600)
+    const translated = inferLayout(translatedHollowDiamond, 800, 600)
+
+    expect(base.primary.type).toBe('grid')
+    expect(translated.primary.type).toBe('grid')
+    expect(base.primary.debug?.canonicalization?.templateFamily).toBe('balanced-grid')
+    expect(translated.primary.debug?.canonicalization?.templateFamily).toBe('balanced-grid')
+    expect((translated.primary.layout as GridLayout).columns.length).toBe(2)
+    expect((translated.primary.layout as GridLayout).rows.length).toBe(2)
+    expect(translated.primary.confidence).toBeCloseTo(base.primary.confidence, 2)
   })
 
   it('respects canonicalization=literal and keeps the sparse occupancy', () => {

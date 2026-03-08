@@ -10,12 +10,16 @@ import type {
 import type { InferenceFeatures } from './features'
 import { PatternClass } from './classifier'
 import { mean, median, variance } from './cluster'
+import { defaultCanonicalizationPolicy, type CanonicalizationPolicy } from './policy'
 
 type GridCandidateScore = {
   family: CanonicalTemplateFamily
   layout: GridLayout
   occupancy: (Item | null)[][]
   score: number
+  shapeMismatch: number
+  averageMovementPx: number
+  maxMovementPx: number
   reasons: string[]
 }
 
@@ -28,6 +32,8 @@ type CanonicalizationArgs = {
   canvasWidth: number
   canvasHeight: number
   mode: CanonicalizationMode
+  literalPrimaryConfidence: number
+  policy?: CanonicalizationPolicy
 }
 
 export type CanonicalizationResult = {
@@ -53,7 +59,16 @@ type NormalizedItem = {
   areaWeight: number
 }
 
-const CANONICAL_MARGIN = 8
+type AssignmentMetrics = {
+  placements: ItemPlacement[]
+  shapeMismatch: number
+}
+
+export type RealizedMovementStats = {
+  averageMovementPx: number
+  maxMovementPx: number
+  perItemMovementPx: Record<string, number>
+}
 
 export function maybeCanonicalizeWeakSparseGrid({
   items,
@@ -64,6 +79,8 @@ export function maybeCanonicalizeWeakSparseGrid({
   canvasWidth,
   canvasHeight,
   mode,
+  literalPrimaryConfidence,
+  policy = defaultCanonicalizationPolicy,
 }: CanonicalizationArgs): CanonicalizationResult {
   const literalCandidate = scoreGridCandidate(
     'literal',
@@ -73,6 +90,9 @@ export function maybeCanonicalizeWeakSparseGrid({
     features,
     canvasWidth,
     canvasHeight,
+    0,
+    0,
+    0,
   )
 
   if (mode === 'literal' || patternClass !== PatternClass.WeakSparseGrid) {
@@ -91,6 +111,25 @@ export function maybeCanonicalizeWeakSparseGrid({
     }
   }
 
+  if (literalPrimaryConfidence > policy.maxLiteralPrimaryConfidence) {
+    return {
+      layout: literalLayout,
+      occupancy: literalOccupancy,
+      debug: {
+        applied: false,
+        mode,
+        weakSparse: true,
+        templateFamily: 'literal',
+        literalScore: literalCandidate.score,
+        selectedScore: literalCandidate.score,
+        reasons: [
+          `literal confidence ${literalPrimaryConfidence.toFixed(2)} is above rewrite threshold ${policy.maxLiteralPrimaryConfidence.toFixed(2)}`,
+          ...literalCandidate.reasons,
+        ],
+      },
+    }
+  }
+
   const canonicalCandidates = buildCanonicalCandidates(
     items,
     literalLayout,
@@ -105,10 +144,54 @@ export function maybeCanonicalizeWeakSparseGrid({
       features,
       canvasWidth,
       canvasHeight,
+      candidate.shapeMismatch,
+      candidate.averageMovementPx,
+      candidate.maxMovementPx,
     ),
   )
 
-  const bestCanonical = canonicalCandidates.reduce<GridCandidateScore | null>(
+  const movementQualified = canonicalCandidates.filter(
+    (candidate) =>
+      candidate.averageMovementPx <= policy.maxAverageMovementPx &&
+      candidate.maxMovementPx <= policy.maxSingleItemMovementPx,
+  )
+
+  if (movementQualified.length === 0) {
+    const leastMovement = canonicalCandidates.reduce<GridCandidateScore | null>(
+      (best, candidate) => {
+        if (
+          !best ||
+          candidate.averageMovementPx < best.averageMovementPx ||
+          (
+            candidate.averageMovementPx === best.averageMovementPx &&
+            candidate.maxMovementPx < best.maxMovementPx
+          )
+        ) return candidate
+        return best
+      },
+      null,
+    )
+    return {
+      layout: literalLayout,
+      occupancy: literalOccupancy,
+      debug: {
+        applied: false,
+        mode,
+        weakSparse: true,
+        templateFamily: 'literal',
+        literalScore: literalCandidate.score,
+        selectedScore: literalCandidate.score,
+        reasons: [
+          leastMovement
+            ? `canonical avg movement ${Math.round(leastMovement.averageMovementPx)}px / max ${Math.round(leastMovement.maxMovementPx)}px exceeds budgets ${Math.round(policy.maxAverageMovementPx)}px / ${Math.round(policy.maxSingleItemMovementPx)}px`
+            : 'no canonical candidate satisfied the movement budget',
+          ...literalCandidate.reasons,
+        ],
+      },
+    }
+  }
+
+  const bestCanonical = movementQualified.reduce<GridCandidateScore | null>(
     (best, candidate) => {
       if (!best || candidate.score > best.score) return candidate
       return best
@@ -116,7 +199,7 @@ export function maybeCanonicalizeWeakSparseGrid({
     null,
   )
 
-  const winner = bestCanonical && bestCanonical.score >= literalCandidate.score + CANONICAL_MARGIN
+  const winner = bestCanonical && bestCanonical.score >= literalCandidate.score + policy.minScoreGain
     ? bestCanonical
     : literalCandidate
 
@@ -126,7 +209,12 @@ export function maybeCanonicalizeWeakSparseGrid({
         `canonical ${winner.family} beat literal by ${Math.round(winner.score - literalCandidate.score)} points`,
         ...winner.reasons,
       ]
-    : literalCandidate.reasons
+    : bestCanonical
+      ? [
+          `best canonical gain ${Math.round(bestCanonical.score - literalCandidate.score)} did not clear threshold ${policy.minScoreGain}`,
+          ...literalCandidate.reasons,
+        ]
+      : literalCandidate.reasons
 
   return {
     layout: winner.layout,
@@ -148,37 +236,67 @@ function buildCanonicalCandidates(
   literalLayout: GridLayout,
   features: InferenceFeatures,
   canvasWidth: number,
-): Array<{ family: CanonicalTemplateFamily; layout: GridLayout; occupancy: (Item | null)[][] }> {
-  const candidates: Array<{ family: CanonicalTemplateFamily; layout: GridLayout; occupancy: (Item | null)[][] }> = []
+): Array<{
+  family: CanonicalTemplateFamily
+  layout: GridLayout
+  occupancy: (Item | null)[][]
+  shapeMismatch: number
+  averageMovementPx: number
+  maxMovementPx: number
+}> {
+  const candidates: Array<{
+    family: CanonicalTemplateFamily
+    layout: GridLayout
+    occupancy: (Item | null)[][]
+    shapeMismatch: number
+    averageMovementPx: number
+    maxMovementPx: number
+  }> = []
   const balanced = buildBalancedGridLayout(items, literalLayout, canvasWidth)
+  const balancedMovement = computeRealizedMovementStats(balanced.layout, items)
   candidates.push({
     family: 'balanced-grid',
-    layout: balanced,
-    occupancy: occupancyFromLayout(balanced, items),
+    layout: balanced.layout,
+    occupancy: occupancyFromLayout(balanced.layout, items),
+    shapeMismatch: balanced.shapeMismatch,
+    averageMovementPx: balancedMovement.averageMovementPx,
+    maxMovementPx: balancedMovement.maxMovementPx,
   })
 
   const anchored = buildAnchoredThreeColumnLayout(items, literalLayout, canvasWidth)
   if (anchored) {
+    const anchoredMovement = computeRealizedMovementStats(anchored.layout, items)
     candidates.push({
       family: 'anchored-3col',
-      layout: anchored,
-      occupancy: occupancyFromLayout(anchored, items),
+      layout: anchored.layout,
+      occupancy: occupancyFromLayout(anchored.layout, items),
+      shapeMismatch: anchored.shapeMismatch,
+      averageMovementPx: anchoredMovement.averageMovementPx,
+      maxMovementPx: anchoredMovement.maxMovementPx,
     })
   }
 
   const hero = buildHeroLayout(items, literalLayout, features, canvasWidth)
   if (hero) {
+    const heroMovement = computeRealizedMovementStats(hero.layout, items)
     candidates.push({
       family: 'hero-with-supporting-items',
-      layout: hero,
-      occupancy: occupancyFromLayout(hero, items),
+      layout: hero.layout,
+      occupancy: occupancyFromLayout(hero.layout, items),
+      shapeMismatch: hero.shapeMismatch,
+      averageMovementPx: heroMovement.averageMovementPx,
+      maxMovementPx: heroMovement.maxMovementPx,
     })
   }
 
   return candidates
 }
 
-function buildBalancedGridLayout(items: Item[], literalLayout: GridLayout, canvasWidth: number): GridLayout {
+function buildBalancedGridLayout(
+  items: Item[],
+  literalLayout: GridLayout,
+  canvasWidth: number,
+): { layout: GridLayout; shapeMismatch: number } {
   const cols = preferredBalancedColumnCount(items.length, canvasWidth)
   const rows = Math.max(1, Math.ceil(items.length / cols))
   const slots = Array.from({ length: items.length }, (_, index) => {
@@ -194,13 +312,17 @@ function buildBalancedGridLayout(items: Item[], literalLayout: GridLayout, canva
       areaWeight: 1,
     }
   })
+  const assignment = assignItemsToSlots(items, slots)
   return {
-    type: 'grid',
-    columns: repeatTrack(cols, { size: 1, unit: 'fr' }),
-    rows: repeatTrack(rows, { size: 1, unit: 'fr' }),
-    gapX: literalLayout.gapX,
-    gapY: literalLayout.gapY,
-    placements: assignItemsToSlots(items, slots),
+    layout: {
+      type: 'grid',
+      columns: repeatTrack(cols, { size: 1, unit: 'fr' }),
+      rows: repeatTrack(rows, { size: 1, unit: 'fr' }),
+      gapX: literalLayout.gapX,
+      gapY: literalLayout.gapY,
+      placements: assignment.placements,
+    },
+    shapeMismatch: assignment.shapeMismatch,
   }
 }
 
@@ -208,7 +330,7 @@ function buildAnchoredThreeColumnLayout(
   items: Item[],
   literalLayout: GridLayout,
   canvasWidth: number,
-): GridLayout | null {
+): { layout: GridLayout; shapeMismatch: number } | null {
   if (canvasWidth < 480 || items.length < 4 || items.length > 5) return null
 
   const slots = items.length === 4
@@ -226,13 +348,17 @@ function buildAnchoredThreeColumnLayout(
         { colStart: 2, colEnd: 3, rowStart: 3, rowEnd: 4, normX: 0, normY: 1, areaWeight: 1 },
       ]
 
+  const assignment = assignItemsToSlots(items, slots)
   return {
-    type: 'grid',
-    columns: repeatTrack(3, { size: 1, unit: 'fr' }),
-    rows: repeatTrack(items.length === 4 ? 2 : 3, { size: 1, unit: 'fr' }),
-    gapX: literalLayout.gapX,
-    gapY: literalLayout.gapY,
-    placements: assignItemsToSlots(items, slots),
+    layout: {
+      type: 'grid',
+      columns: repeatTrack(3, { size: 1, unit: 'fr' }),
+      rows: repeatTrack(items.length === 4 ? 2 : 3, { size: 1, unit: 'fr' }),
+      gapX: literalLayout.gapX,
+      gapY: literalLayout.gapY,
+      placements: assignment.placements,
+    },
+    shapeMismatch: assignment.shapeMismatch,
   }
 }
 
@@ -241,7 +367,7 @@ function buildHeroLayout(
   literalLayout: GridLayout,
   features: InferenceFeatures,
   canvasWidth: number,
-): GridLayout | null {
+): { layout: GridLayout; shapeMismatch: number } | null {
   if (items.length < 4 || items.length > 8) return null
 
   const cols = canvasWidth >= 560 ? 3 : 2
@@ -271,13 +397,17 @@ function buildHeroLayout(
   }
 
   const baseGapY = literalLayout.gapY > 0 ? literalLayout.gapY : estimatePrimaryGap(items.map((item) => item.y))
+  const assignment = assignItemsToSlots(items, slots)
   return {
-    type: 'grid',
-    columns: repeatTrack(cols, { size: 1, unit: 'fr' }),
-    rows: repeatTrack(rows, { size: 1, unit: 'fr' }),
-    gapX: literalLayout.gapX,
-    gapY: Math.max(literalLayout.gapY, baseGapY, Math.round(features.rowThreshold)),
-    placements: assignItemsToSlots(items, slots),
+    layout: {
+      type: 'grid',
+      columns: repeatTrack(cols, { size: 1, unit: 'fr' }),
+      rows: repeatTrack(rows, { size: 1, unit: 'fr' }),
+      gapX: literalLayout.gapX,
+      gapY: Math.max(literalLayout.gapY, baseGapY, Math.round(features.rowThreshold)),
+      placements: assignment.placements,
+    },
+    shapeMismatch: assignment.shapeMismatch,
   }
 }
 
@@ -289,6 +419,9 @@ function scoreGridCandidate(
   features: InferenceFeatures,
   canvasWidth: number,
   canvasHeight: number,
+  shapeMismatch: number,
+  averageMovementPx: number,
+  maxMovementPx: number,
 ): GridCandidateScore {
   const numRows = layout.rows.length
   const numCols = layout.columns.length
@@ -329,6 +462,7 @@ function scoreGridCandidate(
     densityBonus * 20 +
     widthSuitability +
     familyAdjustment -
+    shapeMismatch * 10 -
     readingOrderPenalty * 22 -
     emptyRatio * 36
   )
@@ -337,13 +471,42 @@ function scoreGridCandidate(
     `alignment ${alignmentScore.toFixed(2)}`,
     `continuity ${dominantAxis.toFixed(2)}`,
     `empty ratio ${emptyRatio.toFixed(2)}`,
+    `shape mismatch ${shapeMismatch.toFixed(2)}`,
+    `avg movement ${Math.round(averageMovementPx)}px`,
+    `max movement ${Math.round(maxMovementPx)}px`,
     `reading-order penalty ${readingOrderPenalty.toFixed(2)}`,
   ]
 
-  return { family, layout, occupancy, score, reasons }
+  return {
+    family,
+    layout,
+    occupancy,
+    score,
+    shapeMismatch,
+    averageMovementPx,
+    maxMovementPx,
+    reasons,
+  }
 }
 
-export function materializeGridLayoutItems(layout: GridLayout, items: Item[]): Item[] {
+type MaterializationOrigin = {
+  x: number
+  y: number
+}
+
+function sourceFrameOrigin(items: Item[]): MaterializationOrigin {
+  if (items.length === 0) return { x: 0, y: 0 }
+  return {
+    x: Math.min(...items.map((item) => item.x)),
+    y: Math.min(...items.map((item) => item.y)),
+  }
+}
+
+export function materializeGridLayoutItems(
+  layout: GridLayout,
+  items: Item[],
+  origin: MaterializationOrigin = sourceFrameOrigin(items),
+): Item[] {
   const itemMap = new Map(items.map((item) => [item.id, item]))
   const colWidth = 100
   const rowHeight = 80
@@ -356,8 +519,8 @@ export function materializeGridLayoutItems(layout: GridLayout, items: Item[]): I
       const original = itemMap.get(placement.itemId)
       const colSpan = placement.colEnd - placement.colStart
       const rowSpan = placement.rowEnd - placement.rowStart
-      const x = (placement.colStart - 1) * (colWidth + gapX)
-      const y = (placement.rowStart - 1) * (rowHeight + gapY)
+      const x = origin.x + (placement.colStart - 1) * (colWidth + gapX)
+      const y = origin.y + (placement.rowStart - 1) * (rowHeight + gapY)
       const width = colSpan * colWidth + Math.max(0, colSpan - 1) * gapX
       const height = rowSpan * rowHeight + Math.max(0, rowSpan - 1) * gapY
       return {
@@ -451,16 +614,19 @@ function repeatTrack(count: number, track: TrackDef): TrackDef[] {
   return Array.from({ length: count }, () => ({ ...track }))
 }
 
-function assignItemsToSlots(items: Item[], slots: TemplateSlot[]): ItemPlacement[] {
+function assignItemsToSlots(items: Item[], slots: TemplateSlot[]): AssignmentMetrics {
   const normalizedItems = normalizeItems(items)
-  const slotOrder = bestSlotAssignment(normalizedItems, slots)
-  return slotOrder.map((itemIndex, slotIndex) => ({
-    itemId: normalizedItems[itemIndex].item.id,
-    colStart: slots[slotIndex].colStart,
-    colEnd: slots[slotIndex].colEnd,
-    rowStart: slots[slotIndex].rowStart,
-    rowEnd: slots[slotIndex].rowEnd,
-  }))
+  const assignment = bestSlotAssignment(normalizedItems, slots)
+  return {
+    placements: assignment.itemIndexes.map((itemIndex, slotIndex) => ({
+      itemId: normalizedItems[itemIndex].item.id,
+      colStart: slots[slotIndex].colStart,
+      colEnd: slots[slotIndex].colEnd,
+      rowStart: slots[slotIndex].rowStart,
+      rowEnd: slots[slotIndex].rowEnd,
+    })),
+    shapeMismatch: assignment.shapeMismatch,
+  }
 }
 
 function normalizeItems(items: Item[]): NormalizedItem[] {
@@ -486,11 +652,14 @@ function normalizeItems(items: Item[]): NormalizedItem[] {
   }))
 }
 
-function bestSlotAssignment(items: NormalizedItem[], slots: TemplateSlot[]): number[] {
+function bestSlotAssignment(
+  items: NormalizedItem[],
+  slots: TemplateSlot[],
+): { itemIndexes: number[]; shapeMismatch: number } {
   const used = Array(items.length).fill(false)
   const current = Array(slots.length).fill(-1)
   const best = {
-    score: Number.POSITIVE_INFINITY,
+    shapeScore: Number.POSITIVE_INFINITY,
     assignment: Array(slots.length).fill(0),
   }
 
@@ -504,14 +673,14 @@ function bestSlotAssignment(items: NormalizedItem[], slots: TemplateSlot[]): num
 
   function search(slotIndex: number, score: number) {
     if (slotIndex === slots.length) {
-      if (score < best.score) {
-        best.score = score
+      if (score < best.shapeScore) {
+        best.shapeScore = score
         best.assignment = [...current]
       }
       return
     }
 
-    if (score >= best.score) return
+    if (score >= best.shapeScore) return
 
     for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
       if (used[itemIndex]) continue
@@ -523,7 +692,34 @@ function bestSlotAssignment(items: NormalizedItem[], slots: TemplateSlot[]): num
   }
 
   search(0, 0)
-  return best.assignment
+  return {
+    itemIndexes: best.assignment,
+    shapeMismatch: slots.length > 0 ? best.shapeScore / slots.length : 0,
+  }
+}
+
+export function computeRealizedMovementStats(layout: GridLayout, items: Item[]): RealizedMovementStats {
+  const realizedItems = materializeGridLayoutItems(layout, items)
+  const originalById = new Map(items.map((item) => [item.id, item]))
+  const movementEntries = realizedItems.map((realizedItem) => {
+    const originalItem = originalById.get(realizedItem.id)
+    if (!originalItem) return [realizedItem.id, 0] as const
+    const originalCenterX = originalItem.x + originalItem.width / 2
+    const originalCenterY = originalItem.y + originalItem.height / 2
+    const realizedCenterX = realizedItem.x + realizedItem.width / 2
+    const realizedCenterY = realizedItem.y + realizedItem.height / 2
+    return [
+      realizedItem.id,
+      Math.hypot(originalCenterX - realizedCenterX, originalCenterY - realizedCenterY),
+    ] as const
+  })
+  const movementValues = movementEntries.map(([, movement]) => movement)
+
+  return {
+    averageMovementPx: movementValues.length > 0 ? mean(movementValues) : 0,
+    maxMovementPx: movementValues.length > 0 ? Math.max(...movementValues) : 0,
+    perItemMovementPx: Object.fromEntries(movementEntries),
+  }
 }
 
 function buildGeometricReadingOrder(items: Item[]): Map<string, number> {
