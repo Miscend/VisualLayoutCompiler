@@ -82,6 +82,7 @@ describe('decide', () => {
     ]
     const result = runDecide(items)
     expect(result.winner).toBe('grid')
+    expect(result.confidence).toBeGreaterThan(0.15)
   })
 
   it('confidence is in [0, 1]', () => {
@@ -164,6 +165,7 @@ describe('decide', () => {
     const r = runDecide(items)
     expect(r.winner).toBe('grid')
     expect(r.gridScore - r.flexScore).toBeGreaterThan(5)
+    expect(r.confidence).toBeGreaterThan(0.15)
   })
 
   it('returns grid for L-shape (left column + bottom row)', () => {
@@ -172,7 +174,9 @@ describe('decide', () => {
       makeItem('l2', 0, 90),
       makeItem('l3', 0, 180), makeItem('l4', 90, 180), makeItem('l5', 180, 180),
     ]
-    expect(runDecide(items).winner).toBe('grid')
+    const result = runDecide(items)
+    expect(result.winner).toBe('grid')
+    expect(result.confidence).toBeGreaterThan(0.15)
   })
 
   it('returns grid for 4×2 dense grid (wider layout)', () => {
@@ -242,6 +246,19 @@ describe('decide', () => {
     const result = runDecide(items)
     expect(result.winner).toBe('flex')
     expect(result.flexScore).toBeGreaterThan(result.gridScore)
+  })
+
+  it('keeps left-aligned neutral-band sparse 3+2 on the grid side', () => {
+    const items = [
+      makeItem('a', 0, 0),
+      makeItem('b', 130, 0),
+      makeItem('c', 260, 0),
+      makeItem('d', 0, 120),
+      makeItem('e', 130, 120),
+    ]
+    const result = runDecide(items)
+    expect(result.winner).toBe('grid')
+    expect(result.gridScore).toBeGreaterThan(result.flexScore)
   })
 
   it('keeps high gap-ratio aligned 3+2 on the grid side above the 1.0 band', () => {

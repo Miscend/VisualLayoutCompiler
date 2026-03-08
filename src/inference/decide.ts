@@ -15,8 +15,8 @@ function interpolate(value: number, start: number, end: number): number {
   return Math.min(1, Math.max(0, t))
 }
 
-function alignsWithRowWindow(items: Item[], reference: Item[], threshold: number): boolean {
-  if (items.length === 0 || items.length > reference.length) return false
+function findRowWindowStart(items: Item[], reference: Item[], threshold: number): number {
+  if (items.length === 0 || items.length > reference.length) return -1
 
   for (let start = 0; start <= reference.length - items.length; start++) {
     let matches = true
@@ -26,10 +26,10 @@ function alignsWithRowWindow(items: Item[], reference: Item[], threshold: number
         break
       }
     }
-    if (matches) return true
+    if (matches) return start
   }
 
-  return false
+  return -1
 }
 
 /**
@@ -178,6 +178,25 @@ export function decide(
     flexScore += 10 * Math.max(0, 1 - crossRowAlignment * 2)
   }
 
+  // Sparse shapes like T/L/plus often reuse one or more column tracks across
+  // three or more rows even though row counts are ragged. That pattern is a grid
+  // signal and does not occur in the 2-row wrap cases we want to preserve.
+  if (rowGroups.length >= 3) {
+    let maxColumnReuse = 0
+    for (const track of colTracks) {
+      let reusedRows = 0
+      for (const group of rowGroups) {
+        const hasAlignedItem = group.some((item) => Math.abs(item.x - track.start) < colThreshold * 2)
+        if (hasAlignedItem) reusedRows++
+      }
+      maxColumnReuse = Math.max(maxColumnReuse, reusedRows)
+    }
+
+    if (maxColumnReuse >= 3) {
+      gridScore += 16
+    }
+  }
+
   // Tail-missing detection: flex-wrap pattern = rows have MONOTONICALLY NON-INCREASING
   // item counts, the first row has the MOST items, and the short tail row reuses a
   // contiguous run of column positions from the first row. This covers flex-start,
@@ -193,11 +212,14 @@ export function decide(
     const firstRowFullest = itemsPerRow[0] === maxCount
 
     if (isMonoDecreasing && firstRowFullest && lastGroup.length < maxCount) {
-      const tailMatchesFirstRowWindow =
-        lastGroup.length >= 2 && alignsWithRowWindow(lastGroup, firstGroup, colThreshold * 2)
-      if (tailMatchesFirstRowWindow) {
-        // Tight tail rows are a stronger flex-wrap cue than sparse ones.
-        flexScore += 12 * (1 - interpolate(gapRatio, 0.7, 1.0))
+      const tailWindowStart =
+        lastGroup.length >= 2 ? findRowWindowStart(lastGroup, firstGroup, colThreshold * 2) : -1
+      if (tailWindowStart >= 0) {
+        const tailFlexStrength = tailWindowStart === 0
+          ? 12 * (1 - interpolate(gapRatio, 0.4, 0.7))
+          : 12 * (1 - interpolate(gapRatio, 0.7, 1.0))
+
+        flexScore += tailFlexStrength
       }
     }
   }
