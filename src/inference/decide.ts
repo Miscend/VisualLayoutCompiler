@@ -162,6 +162,9 @@ export function decide(
       }
       if (packedFromLeft) {
         flexScore += 20
+      } else {
+        // Short row is in interior columns, not packed from left → sparse grid, not flex-wrap
+        gridScore += 30
       }
     }
   }
