@@ -264,6 +264,83 @@ describe('override: justifyContent', () => {
   })
 })
 
+describe('weak sparse canonicalization', () => {
+  const hollowDiamond: Item[] = [
+    { id: '0', x: 90, y: 0, width: 80, height: 80 },
+    { id: '1', x: 0, y: 90, width: 80, height: 80 },
+    { id: '2', x: 180, y: 90, width: 80, height: 80 },
+    { id: '3', x: 90, y: 180, width: 80, height: 80 },
+  ]
+
+  it('canonicalizes weak hollow diamonds into a stronger compact grid', () => {
+    const result = inferLayout(hollowDiamond, 800, 600)
+    const literal = inferLayout(hollowDiamond, 800, 600, { canonicalization: 'literal' })
+    expect(result.primary.type).toBe('grid')
+
+    const grid = result.primary.layout as GridLayout
+    expect(grid.columns.length).toBe(2)
+    expect(grid.rows.length).toBe(2)
+    expect(result.primary.debug?.canonicalization?.applied).toBe(true)
+    expect(result.primary.debug?.canonicalization?.templateFamily).toBe('balanced-grid')
+    expect(result.primary.confidence).toBeGreaterThan(literal.primary.confidence)
+    expect(result.occupancy).toHaveLength(2)
+    expect(result.occupancy[0]).toHaveLength(2)
+    expect(result.occupancy.flat().filter(Boolean)).toHaveLength(4)
+  })
+
+  it('respects canonicalization=literal and keeps the sparse occupancy', () => {
+    const result = inferLayout(hollowDiamond, 800, 600, { canonicalization: 'literal' })
+    expect(result.primary.type).toBe('grid')
+
+    const grid = result.primary.layout as GridLayout
+    expect(grid.columns.length).toBe(3)
+    expect(grid.rows.length).toBe(3)
+    expect(result.primary.debug?.canonicalization?.applied).toBe(false)
+    expect(result.primary.debug?.canonicalization?.templateFamily).toBe('literal')
+    expect(result.occupancy.flat().filter(Boolean)).toHaveLength(4)
+  })
+
+  it('assigns canonical slots from geometry rather than input array order', () => {
+    const reordered = [hollowDiamond[2], hollowDiamond[0], hollowDiamond[3], hollowDiamond[1]]
+    const original = inferLayout(hollowDiamond, 800, 600)
+    const shuffled = inferLayout(reordered, 800, 600)
+
+    const originalPlacements = (original.primary.layout as GridLayout).placements
+      .slice()
+      .sort((a, b) => a.itemId.localeCompare(b.itemId))
+    const shuffledPlacements = (shuffled.primary.layout as GridLayout).placements
+      .slice()
+      .sort((a, b) => a.itemId.localeCompare(b.itemId))
+
+    expect(shuffled.primary.debug?.canonicalization?.applied).toBe(true)
+    expect(shuffledPlacements).toEqual(originalPlacements)
+  })
+
+  it('preserves canonicalization metadata on the grid alternate when flex is forced', () => {
+    const result = inferLayout(hollowDiamond, 800, 600, { forceType: 'flex' })
+    expect(result.primary.type).toBe('flex')
+    expect(result.alternate?.type).toBe('grid')
+    expect(result.alternate?.debug?.canonicalization?.weakSparse).toBe(true)
+    expect(result.alternate?.debug?.canonicalization?.templateFamily).toBe('balanced-grid')
+  })
+
+  it('does not canonicalize stable sparse plus shapes', () => {
+    const plusShape: Item[] = [
+      { id: '0', x: 90, y: 0, width: 80, height: 80 },
+      { id: '1', x: 0, y: 90, width: 80, height: 80 },
+      { id: '2', x: 90, y: 90, width: 80, height: 80 },
+      { id: '3', x: 180, y: 90, width: 80, height: 80 },
+      { id: '4', x: 90, y: 180, width: 80, height: 80 },
+    ]
+
+    const result = inferLayout(plusShape, 800, 600)
+    expect(result.primary.type).toBe('grid')
+    expect(result.primary.debug?.canonicalization?.applied).toBe(false)
+    expect((result.primary.layout as GridLayout).columns.length).toBe(3)
+    expect((result.primary.layout as GridLayout).rows.length).toBe(3)
+  })
+})
+
 // ─── CSS output sanity checks ─────────────────────────────────────────────────
 
 describe('CSS output sanity', () => {

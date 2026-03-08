@@ -86,7 +86,12 @@ function mergeTargets(targets: LineTarget[], tolerance: number): LineTarget[] {
     }
   }
 
-  return groups.map(({ total: _total, ...target }) => target)
+  return groups.map((group) => ({
+    axis: group.axis,
+    anchor: group.anchor,
+    position: group.position,
+    count: group.count,
+  }))
 }
 
 function buildLineTargets(items: Item[], tolerance: number): LineTarget[] {

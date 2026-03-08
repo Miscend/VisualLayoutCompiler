@@ -150,3 +150,17 @@ export function groupItemsByRow(items: Item[], rowThreshold: number): Item[][] {
       .sort((a, b) => a.x - b.x),
   )
 }
+
+/**
+ * Group items by column based on clustering their left edges.
+ */
+export function groupItemsByColumn(items: Item[], colThreshold: number): Item[][] {
+  if (items.length === 0) return []
+  const leftEdges = items.map((i) => i.x)
+  const clusters = cluster1D(leftEdges, colThreshold)
+  return clusters.map((cluster) =>
+    items
+      .filter((item) => cluster.members.some((m) => Math.abs(item.x - m) < colThreshold * 2))
+      .sort((a, b) => a.y - b.y),
+  )
+}

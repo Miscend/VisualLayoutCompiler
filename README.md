@@ -1,73 +1,94 @@
-# React + TypeScript + Vite
+# VisualCompiler
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+VisualCompiler is a visual-to-CSS layout inference tool. You place rectangles on a canvas and the app infers a likely `grid` or `flex` implementation, previews the result, and emits CSS plus responsive snapshots.
 
-Currently, two official plugins are available:
+## Development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+Requirements:
+- Node.js 20+
+- npm
 
-## React Compiler
+Commands:
+- `npm run dev` starts Vite at `http://localhost:5173`
+- `npm run build` runs TypeScript compilation and a production build
+- `npm run lint` runs ESLint
+- `npm run test:unit` runs Vitest
+- `npm run test:e2e` runs Playwright
+- `npm test` runs unit and end-to-end tests
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Project Layout
 
-## Expanding the ESLint configuration
+- `src/canvas/`: interactive canvas, snapping, breakpoint capture, item overrides
+- `src/inference/`: layout inference pipeline, candidate scoring, canonicalization, unit tests
+- `src/output/`: live preview, CSS panel, ambiguity and override UI
+- `tests/`: fixture-driven inference and browser tests
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Inference Pipeline
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+The main entrypoint is [src/inference/index.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/index.ts).
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+Pipeline summary:
+1. Preprocess input geometry.
+2. Detect column and row tracks.
+3. Compute structural features.
+4. Classify the pattern (`uniform-grid`, `sparse-grid`, `weak-sparse-grid`, `flex-wrap`, `ambiguous`).
+5. Build the literal grid candidate from detected occupancy.
+6. Canonicalize weak sparse grids when allowed.
+7. Score grid vs flex and calibrate candidate confidence.
+8. Emit CSS and return primary plus alternate candidates.
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+## Weak Sparse Canonicalization
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Some small sparse shapes are bad fits for both flex-wrap and naive grid auto-placement. Examples:
+- hollow diamonds
+- sparse crosses without a dominant row or column
+- small arrangements with weak alignment continuity and no believable wrap story
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+For these cases, VisualCompiler can replace the literal sparse occupancy with a stronger canonical grid template.
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+Current behavior:
+- Activation is narrow and limited to `weak-sparse-grid` cases.
+- The canonicalizer compares the literal grid against a small template family.
+- Current template families are `balanced-grid`, `anchored-3col`, and `hero-with-supporting-items`.
+- Template assignment is geometry-driven, not item-array-order-driven.
+- Canonicalization only takes effect when the rescored canonical candidate still wins as `grid`.
+
+The implementation lives in [src/inference/canonicalize.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/canonicalize.ts).
+
+## Confidence Semantics
+
+Confidence is attached to realized candidates, not just the initial literal geometry.
+
+That means:
+- a canonicalized primary grid is calibrated from canonicalized grid structure
+- a canonicalized grid alternate keeps its own canonicalized confidence context even when flex remains primary
+- ambiguity UI bars are derived from each candidate’s own decision, features, and pattern class
+
+Confidence calibration lives in [src/inference/calibration.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/calibration.ts).
+
+## Overrides
+
+User constraints live in [src/types.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/types.ts) and are stored via the canvas store.
+
+Current override support:
+- `forceType`: force `grid` or `flex`
+- `spans`: pin per-item grid spans
+- `sizing`: pin grid track sizing
+- `justifyContent`: pin flex justification
+- `canonicalization`: `auto` or `literal`
+
+`canonicalization: 'literal'` disables weak sparse rewriting and keeps the literal sparse grid candidate.
+
+The ambiguity/override UI surfaces canonicalization controls whenever a grid candidate carries weak sparse metadata, even if flex is primary.
+
+## Testing
+
+Relevant coverage for the canonicalization layer:
+- [tests/inference.spec.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/tests/inference.spec.ts): fixture coverage and end-to-end inference assertions
+- [src/inference/__tests__/index.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/index.test.ts): canonicalization merge behavior
+- [src/inference/__tests__/calibration.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/calibration.test.ts): per-candidate confidence calibration
+- [src/inference/__tests__/classifier.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/classifier.test.ts): weak sparse classification
+
+Recommended verification before committing:
+- `npm run test:unit`
+- `npm run build`

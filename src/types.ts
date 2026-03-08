@@ -72,6 +72,28 @@ export type FlexLayout = {
   itemSizing?: ItemSizing[]
 }
 
+export type CanonicalizationMode = 'auto' | 'literal'
+
+export type CanonicalTemplateFamily =
+  | 'literal'
+  | 'balanced-grid'
+  | 'anchored-3col'
+  | 'hero-with-supporting-items'
+
+export type CanonicalizationDebug = {
+  applied: boolean
+  mode: CanonicalizationMode
+  weakSparse: boolean
+  templateFamily: CanonicalTemplateFamily
+  literalScore: number
+  selectedScore: number
+  reasons: string[]
+}
+
+export type LayoutCandidateDebug = {
+  canonicalization?: CanonicalizationDebug
+}
+
 // ─── Inference output ─────────────────────────────────────────────────────────
 
 export type LayoutCandidate = {
@@ -79,6 +101,7 @@ export type LayoutCandidate = {
   layout: GridLayout | FlexLayout
   css: string
   confidence: number   // 0.0–1.0 reliability score; calibrated for stable UI thresholds, not a probability
+  debug?: LayoutCandidateDebug
 }
 
 export type InferenceResult = {
@@ -114,6 +137,7 @@ export type UserConstraints = {
   spans?: Record<string, { cols: number; rows: number }>  // itemId → span override
   sizing?: Record<number, TrackSizingPin>         // 0-based colIdx → pinned track size
   justifyContent?: JustifyContent                 // flex justify-content pin
+  canonicalization?: CanonicalizationMode
 }
 
 // ─── Viewport / breakpoints ───────────────────────────────────────────────────

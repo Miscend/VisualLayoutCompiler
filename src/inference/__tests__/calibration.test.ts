@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { calibrateConfidence, defaultConfidenceCalibrationConfig } from '../calibration'
+import {
+  calibrateCandidateConfidences,
+  calibrateConfidence,
+  defaultConfidenceCalibrationConfig,
+} from '../calibration'
 import { PatternClass } from '../classifier'
 import type { DecisionEvidence } from '../decide'
 import { makeFeatureStub } from './helpers'
@@ -82,5 +86,58 @@ describe('calibrateConfidence', () => {
 
     expect(confidence.primary).toBeLessThan(0.25)
     expect(confidence.alternate).toBeLessThanOrEqual(confidence.primary)
+  })
+
+  it('calibrates the alternate bar from the alternate candidate context', () => {
+    const flexDecision = makeDecisionEvidence(48, 78, 'flex')
+    const gridDecision = makeDecisionEvidence(70, 76, 'flex')
+    const flexFeatures = makeFeatureStub({
+      numItems: 6,
+      numRows: 2,
+      numCols: 4,
+      numRowGroups: 2,
+      isSingleRow: false,
+      crossRowAlignment: 0.45,
+    })
+    const canonicalGridFeatures = makeFeatureStub({
+      numItems: 6,
+      numRows: 2,
+      numCols: 3,
+      numRowGroups: 2,
+      isSingleRow: false,
+      crossRowAlignment: 0.75,
+    })
+
+    const confidence = calibrateCandidateConfidences(
+      {
+        decision: flexDecision,
+        features: flexFeatures,
+        patternClass: PatternClass.FlexWrap,
+      },
+      {
+        decision: gridDecision,
+        features: canonicalGridFeatures,
+        patternClass: PatternClass.WeakSparseGrid,
+      },
+      defaultConfidenceCalibrationConfig,
+    )
+    const literalConfidence = calibrateConfidence(
+      flexDecision,
+      flexFeatures,
+      PatternClass.FlexWrap,
+      defaultConfidenceCalibrationConfig,
+    )
+    const canonicalGridConfidence = calibrateConfidence(
+      gridDecision,
+      canonicalGridFeatures,
+      PatternClass.WeakSparseGrid,
+      defaultConfidenceCalibrationConfig,
+    )
+
+    expect(confidence.primary).toBe(literalConfidence.primary)
+    expect(confidence.alternate).toBe(
+      Math.min(confidence.primary, canonicalGridConfidence.alternate),
+    )
+    expect(confidence.alternate).not.toBe(literalConfidence.alternate)
   })
 })

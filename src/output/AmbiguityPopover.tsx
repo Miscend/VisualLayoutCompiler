@@ -22,10 +22,12 @@ function candidateLabel(c: LayoutCandidate): string {
 export function AmbiguityPopover({ result, onClose }: Props) {
   const { userConstraints, setConstraint, clearConstraints } = useCanvasStore()
   const candidates: LayoutCandidate[] = [result.primary, ...(result.alternate ? [result.alternate] : [])]
+  const gridCandidate = candidates.find((candidate) => candidate.type === 'grid')
 
   const primaryIsFlex = result.primary.layout.type === 'flex'
   const primaryFlex = primaryIsFlex ? (result.primary.layout as FlexLayout) : null
   const activeJustify = userConstraints.justifyContent ?? primaryFlex?.justifyContent
+  const canonicalization = gridCandidate?.debug?.canonicalization
 
   return (
     <div
@@ -104,6 +106,41 @@ export function AmbiguityPopover({ result, onClose }: Props) {
             </button>
           </div>
         </div>
+
+        {canonicalization?.weakSparse && (
+          <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 16, marginBottom: 16 }}>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748b' }}>
+              Weak sparse handling{userConstraints.canonicalization === 'literal' ? ' (pinned literal)' : ':'}
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                onClick={() => setConstraint({ canonicalization: 'auto' })}
+                style={actionBtn(
+                  userConstraints.canonicalization !== 'literal' ? '#eff6ff' : '#fff',
+                  userConstraints.canonicalization !== 'literal' ? '#1d4ed8' : '#475569',
+                  '#bfdbfe',
+                )}
+              >
+                Allow canonical rewrite
+              </button>
+              <button
+                onClick={() => setConstraint({ canonicalization: 'literal' })}
+                style={actionBtn(
+                  userConstraints.canonicalization === 'literal' ? '#eff6ff' : '#fff',
+                  userConstraints.canonicalization === 'literal' ? '#1d4ed8' : '#475569',
+                  '#bfdbfe',
+                )}
+              >
+                Keep literal placement
+              </button>
+            </div>
+            <p style={{ margin: '10px 0 0', fontSize: 12, color: '#64748b', lineHeight: 1.5 }}>
+              {result.primary.type === 'grid'
+                ? `Active grid result: ${canonicalization.applied ? canonicalization.templateFamily : 'literal'}.`
+                : `Grid alternative: ${canonicalization.applied ? canonicalization.templateFamily : 'literal'}.`}
+            </p>
+          </div>
+        )}
 
         {/* Flex justify-content pin (only shown when primary is flex) */}
         {primaryIsFlex && (

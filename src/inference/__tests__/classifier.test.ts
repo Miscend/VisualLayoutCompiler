@@ -27,6 +27,17 @@ describe('classifyPattern', () => {
     expect(classifyPattern(features, defaultClassifierConfig)).toBe(PatternClass.SparseGrid)
   })
 
+  it('classifies hollow diamonds as weak-sparse-grid', () => {
+    const features = buildFeatures([
+      makeItem('a', 90, 0),
+      makeItem('b', 0, 90),
+      makeItem('c', 180, 90),
+      makeItem('d', 90, 180),
+    ])
+
+    expect(classifyPattern(features, defaultClassifierConfig)).toBe(PatternClass.WeakSparseGrid)
+  })
+
   it('classifies centered 4+2 wraps as flex-wrap', () => {
     const features = buildFeatures([
       makeItem('a', 0, 0),

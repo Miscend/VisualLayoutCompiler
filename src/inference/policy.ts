@@ -32,6 +32,7 @@ export type DecisionRuleName =
   | 'column-reuse-row-interaction-grid-bonus'
   | 'sparse-gap-grid-boost'
   | 'sparse-gap-ambiguity-damping'
+  | 'canonical-weak-sparse-grid-bonus'
   | 'tail-wrap-leading-flex-bonus'
   | 'tail-wrap-interior-flex-bonus'
   | 'tail-wrap-trailing-flex-bonus'
@@ -101,6 +102,10 @@ export const defaultClassifierConfig: ClassifierConfig = {
   uniformAlignmentMin: 0.5,
   sparseReuseMin: 3,
   sparseAlignmentMin: 0.4,
+  weakSparseItemCountMax: 8,
+  weakSparseAlignmentMax: 0.34,
+  weakSparseDominantAxisMax: 2,
+  weakSparseColumnReuseMax: 2,
 }
 
 export const defaultInferencePolicy: InferencePolicy = {

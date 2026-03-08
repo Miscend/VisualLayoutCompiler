@@ -32,7 +32,8 @@ export function generateResponsiveCSS(snapshots: BreakpointSnapshot[]): string {
 export function layoutKey(snapshot: Pick<BreakpointSnapshot, 'result'>): string {
   const { primary } = snapshot.result
   if (primary.layout.type === 'grid') {
-    return `grid:${primary.layout.columns.length}x${primary.layout.rows.length}`
+    const family = primary.debug?.canonicalization?.templateFamily ?? 'literal'
+    return `grid:${primary.layout.columns.length}x${primary.layout.rows.length}:${family}`
   }
   const flex = primary.layout
   return `flex:${flex.direction}:${flex.wrap}`

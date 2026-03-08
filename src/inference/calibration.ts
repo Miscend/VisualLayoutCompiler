@@ -40,6 +40,12 @@ export type CalibratedConfidence = {
   normalizedMargin: number
 }
 
+export type CandidateConfidenceContext = {
+  decision: DecisionEvidence
+  features: InferenceFeatures
+  patternClass: PatternClass
+}
+
 function clamp(value: number): number {
   return Math.min(1, Math.max(0, value))
 }
@@ -79,6 +85,21 @@ export const defaultConfidenceCalibrationConfig: ConfidenceCalibrationConfig = {
         { margin: 0.4, confidence: 0.12 },
         { margin: 0.7, confidence: 0.22 },
         { margin: 1, confidence: 0.35 },
+      ],
+    },
+    [PatternClass.WeakSparseGrid]: {
+      primary: [
+        { margin: 0, confidence: 0.18 },
+        { margin: 0.12, confidence: 0.42 },
+        { margin: 0.25, confidence: 0.64 },
+        { margin: 0.4, confidence: 0.78 },
+        { margin: 0.6, confidence: 0.88 },
+      ],
+      alternate: [
+        { margin: 0, confidence: 0.06 },
+        { margin: 0.4, confidence: 0.16 },
+        { margin: 0.7, confidence: 0.28 },
+        { margin: 1, confidence: 0.42 },
       ],
     },
     [PatternClass.SparseGrid]: {
@@ -189,5 +210,30 @@ export function calibrateConfidence(
     primary,
     alternate,
     normalizedMargin,
+  }
+}
+
+export function calibrateCandidateConfidences(
+  primaryCandidate: CandidateConfidenceContext,
+  alternateCandidate: CandidateConfidenceContext,
+  config: ConfidenceCalibrationConfig,
+): CalibratedConfidence {
+  const primaryConfidence = calibrateConfidence(
+    primaryCandidate.decision,
+    primaryCandidate.features,
+    primaryCandidate.patternClass,
+    config,
+  )
+  const alternateConfidence = calibrateConfidence(
+    alternateCandidate.decision,
+    alternateCandidate.features,
+    alternateCandidate.patternClass,
+    config,
+  )
+
+  return {
+    primary: primaryConfidence.primary,
+    alternate: Math.min(primaryConfidence.primary, alternateConfidence.alternate),
+    normalizedMargin: primaryConfidence.normalizedMargin,
   }
 }

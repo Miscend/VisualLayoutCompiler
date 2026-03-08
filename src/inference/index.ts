@@ -5,10 +5,14 @@ import type {
   LayoutCandidate,
   UserConstraints,
 } from '../types'
-import { calibrateConfidence, defaultConfidenceCalibrationConfig } from './calibration'
+import {
+  calibrateCandidateConfidences,
+  defaultConfidenceCalibrationConfig,
+} from './calibration'
+import { materializeGridLayoutItems, maybeCanonicalizeWeakSparseGrid } from './canonicalize'
 import { classifyPattern } from './classifier'
 import { computeThresholds, detectTracks } from './cluster'
-import { decide } from './decide'
+import { decide, type DecisionEvidence } from './decide'
 import { emitCSS } from './emit'
 import { computeFeatures } from './features'
 import { inferFlex } from './flex'
@@ -52,10 +56,80 @@ export function inferLayout(
   const { colThreshold, rowThreshold } = computeThresholds(items)
   const { colTracks, rowTracks } = detectTracks(items, colThreshold, rowThreshold)
 
-  // ── Stage 3: Features / classify / decide / calibrate ─────────────────────
+  // ── Stage 3: Features / classify ───────────────────────────────────────────
   const features = computeFeatures(items, colTracks, rowTracks)
   const patternClass = classifyPattern(features, defaultClassifierConfig)
-  const decision = constraints?.forceType
+
+  // ── Stage 4: Occupancy ──────────────────────────────────────────────────────
+  const occupancy = buildOccupancy(items, colTracks, rowTracks, warnings)
+
+  const literalPlacements = computeSpans(items, occupancy)
+
+  // Stage 10a: span overrides
+  if (constraints?.spans) {
+    for (const placement of literalPlacements) {
+      const override = constraints.spans[placement.itemId]
+      if (override) {
+        placement.colEnd = placement.colStart + Math.max(1, override.cols)
+        placement.rowEnd = placement.rowStart + Math.max(1, override.rows)
+      }
+    }
+  }
+
+  const { gapX, gapY } = inferGaps(occupancy)
+  const columns = inferSizing(colTracks, canvasWidth)
+  const rows = inferSizing(rowTracks, canvasHeight)
+
+  // Stage 10b: column sizing pins
+  if (constraints?.sizing) {
+    for (const [idxStr, pin] of Object.entries(constraints.sizing)) {
+      const idx = Number(idxStr)
+      if (columns[idx]) columns[idx] = pin
+    }
+  }
+
+  const literalGridLayout: GridLayout = {
+    type: 'grid',
+    columns,
+    rows,
+    gapX,
+    gapY,
+    placements: literalPlacements,
+  }
+
+  const canonicalizedGrid = maybeCanonicalizeWeakSparseGrid({
+    items,
+    features,
+    patternClass,
+    literalLayout: literalGridLayout,
+    literalOccupancy: occupancy.cells,
+    canvasWidth,
+    canvasHeight,
+    mode: constraints?.canonicalization ?? 'auto',
+  })
+
+  let effectiveGridFeatures = features
+  let effectiveGridPatternClass = patternClass
+  let gridDecision = decide(features, patternClass, defaultInferencePolicy)
+
+  if (canonicalizedGrid.debug.applied) {
+    const canonicalItems = materializeGridLayoutItems(canonicalizedGrid.layout, items)
+    const canonicalThresholds = computeThresholds(canonicalItems)
+    const canonicalTracks = detectTracks(
+      canonicalItems,
+      canonicalThresholds.colThreshold,
+      canonicalThresholds.rowThreshold,
+    )
+    effectiveGridFeatures = computeFeatures(
+      canonicalItems,
+      canonicalTracks.colTracks,
+      canonicalTracks.rowTracks,
+    )
+    effectiveGridPatternClass = classifyPattern(effectiveGridFeatures, defaultClassifierConfig)
+    gridDecision = decide(effectiveGridFeatures, effectiveGridPatternClass, defaultInferencePolicy)
+  }
+
+  const literalDecision = constraints?.forceType
     ? {
         winner: constraints.forceType as 'grid' | 'flex',
         flexDirection: features.defaultFlexDirection,
@@ -66,46 +140,56 @@ export function inferLayout(
       }
     : decide(features, patternClass, defaultInferencePolicy)
 
+  const gridCandidateDecision = canonicalizedGrid.debug.applied ? gridDecision : literalDecision
+
+  const decision = constraints?.forceType
+    ? literalDecision
+    : mergeCanonicalizedDecision(
+        literalDecision,
+        gridCandidateDecision,
+        canonicalizedGrid.debug.applied,
+        effectiveGridPatternClass,
+      )
+
   const confidence = constraints?.forceType
     ? { primary: 1, alternate: 0 }
-    : calibrateConfidence(
-        decision,
-        features,
-        patternClass,
+    : calibrateCandidateConfidences(
+        decision.winner === 'grid'
+          ? {
+              decision: gridCandidateDecision,
+              features: effectiveGridFeatures,
+              patternClass: effectiveGridPatternClass,
+            }
+          : {
+              decision: literalDecision,
+              features,
+              patternClass,
+            },
+        decision.winner === 'grid'
+          ? {
+              decision: literalDecision,
+              features,
+              patternClass,
+            }
+          : {
+              decision: gridCandidateDecision,
+              features: effectiveGridFeatures,
+              patternClass: effectiveGridPatternClass,
+            },
         defaultConfidenceCalibrationConfig,
       )
 
-  // ── Stage 4: Occupancy ──────────────────────────────────────────────────────
-  const occupancy = buildOccupancy(items, colTracks, rowTracks, warnings)
-
   // ── Helper: build grid layout ───────────────────────────────────────────────
-  const buildGrid = (): GridLayout => {
-    const placements = computeSpans(items, occupancy)
-
-    // Stage 10a: span overrides
-    if (constraints?.spans) {
-      for (const p of placements) {
-        const ov = constraints.spans[p.itemId]
-        if (ov) {
-          p.colEnd = p.colStart + Math.max(1, ov.cols)
-          p.rowEnd = p.rowStart + Math.max(1, ov.rows)
-        }
-      }
+  const buildGrid = (): {
+    layout: GridLayout
+    occupancy: (Item | null)[][]
+    debug?: LayoutCandidate['debug']
+  } => {
+    return {
+      layout: canonicalizedGrid.layout,
+      occupancy: canonicalizedGrid.occupancy,
+      debug: { canonicalization: canonicalizedGrid.debug },
     }
-
-    const { gapX, gapY } = inferGaps(occupancy)
-    const columns = inferSizing(colTracks, canvasWidth)
-    const rows = inferSizing(rowTracks, canvasHeight)
-
-    // Stage 10b: column sizing pins
-    if (constraints?.sizing) {
-      for (const [idxStr, pin] of Object.entries(constraints.sizing)) {
-        const idx = Number(idxStr)
-        if (columns[idx]) columns[idx] = pin
-      }
-    }
-
-    return { type: 'grid', columns, rows, gapX, gapY, placements }
   }
 
   // ── Helper: build flex layout ───────────────────────────────────────────────
@@ -121,12 +205,13 @@ export function inferLayout(
   let alternate: LayoutCandidate | undefined
 
   if (decision.winner === 'grid') {
-    const gridLayout = buildGrid()
+    const grid = buildGrid()
     primary = {
       type: 'grid',
-      layout: gridLayout,
-      css: emitCSS(gridLayout),
+      layout: grid.layout,
+      css: emitCSS(grid.layout),
       confidence: confidence.primary,
+      debug: grid.debug,
     }
     const flexLayout = buildFlex()
     alternate = {
@@ -143,21 +228,49 @@ export function inferLayout(
       css: emitCSS(flexLayout),
       confidence: confidence.primary,
     }
-    const gridLayout = buildGrid()
+    const grid = buildGrid()
     alternate = {
       type: 'grid',
-      layout: gridLayout,
-      css: emitCSS(gridLayout),
+      layout: grid.layout,
+      css: emitCSS(grid.layout),
       confidence: confidence.alternate,
+      debug: grid.debug,
     }
   }
+
+  const resolvedOccupancy =
+    primary.type === 'grid' && primary.layout.type === 'grid'
+      ? occupancyFromPlacements(primary.layout, items)
+      : occupancy.cells
 
   return {
     primary,
     alternate,
-    occupancy: occupancy.cells,
+    occupancy: resolvedOccupancy,
     warnings,
   }
+}
+
+function occupancyFromPlacements(layout: GridLayout, items: Item[]): (Item | null)[][] {
+  const cells: (Item | null)[][] = Array.from(
+    { length: layout.rows.length },
+    () => Array(layout.columns.length).fill(null),
+  )
+  const itemMap = new Map(items.map((item) => [item.id, item]))
+
+  for (const placement of layout.placements) {
+    const item = itemMap.get(placement.itemId)
+    if (!item) continue
+    for (let row = placement.rowStart - 1; row < placement.rowEnd - 1; row++) {
+      for (let col = placement.colStart - 1; col < placement.colEnd - 1; col++) {
+        if (cells[row]?.[col] === null) {
+          cells[row][col] = item
+        }
+      }
+    }
+  }
+
+  return cells
 }
 
 function emptyResult(warnings: string[]): InferenceResult {
@@ -177,5 +290,37 @@ function emptyResult(warnings: string[]): InferenceResult {
     },
     occupancy: [],
     warnings,
+  }
+}
+
+export function mergeCanonicalizedDecision(
+  literalDecision: DecisionEvidence,
+  canonicalGridDecision: DecisionEvidence,
+  canonicalApplied: boolean,
+  effectiveGridPatternClass: DecisionEvidence['patternClass'],
+): DecisionEvidence {
+  if (
+    !canonicalApplied ||
+    canonicalGridDecision.gridScore <= literalDecision.gridScore ||
+    canonicalGridDecision.winner !== 'grid'
+  ) {
+    return literalDecision
+  }
+
+  const gridDelta = canonicalGridDecision.gridScore - literalDecision.gridScore
+  return {
+    winner: canonicalGridDecision.winner,
+    flexDirection: canonicalGridDecision.flexDirection,
+    gridScore: canonicalGridDecision.gridScore,
+    flexScore: canonicalGridDecision.flexScore,
+    contributions: [
+      ...canonicalGridDecision.contributions,
+      {
+        name: 'canonical-weak-sparse-grid-bonus',
+        gridDelta,
+        flexDelta: 0,
+      },
+    ],
+    patternClass: effectiveGridPatternClass,
   }
 }

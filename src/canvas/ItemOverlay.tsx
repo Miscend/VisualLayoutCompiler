@@ -43,6 +43,7 @@ export function ItemOverlay({ item, result }: Props) {
   const hasAnyOverride =
     pinnedSpan != null ||
     userConstraints.forceType != null ||
+    userConstraints.canonicalization != null ||
     userConstraints.justifyContent != null ||
     (userConstraints.sizing && Object.keys(userConstraints.sizing).length > 0)
 

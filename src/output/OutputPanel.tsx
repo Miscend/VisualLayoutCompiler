@@ -43,6 +43,7 @@ export function OutputPanel({ result, items, breakpoints, onCaptureBreakpoint }:
   const activeOverrides: string[] = []
   if (userConstraints.forceType) activeOverrides.push(`type:${userConstraints.forceType}`)
   if (userConstraints.justifyContent) activeOverrides.push(`justify:${userConstraints.justifyContent}`)
+  if (userConstraints.canonicalization === 'literal') activeOverrides.push('canonical:literal')
   if (userConstraints.spans && Object.keys(userConstraints.spans).length > 0)
     activeOverrides.push(`spans(${Object.keys(userConstraints.spans).length})`)
   if (userConstraints.sizing && Object.keys(userConstraints.sizing).length > 0)
@@ -60,10 +61,16 @@ export function OutputPanel({ result, items, breakpoints, onCaptureBreakpoint }:
   }
 
   const { primary, alternate, warnings } = result
+  const gridCandidate = primary.type === 'grid'
+    ? primary
+    : alternate?.type === 'grid'
+      ? alternate
+      : undefined
   const isAmbiguous = alternate && alternate.confidence > 0.3
   const confidencePct = Math.round(primary.confidence * 100)
   const isUnmappable = !userConstraints.forceType && confidencePct < 25
   const responsiveCSS = generateResponsiveCSS(breakpoints)
+  const canonicalization = gridCandidate?.debug?.canonicalization
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'preview', label: 'Preview' },
@@ -143,6 +150,27 @@ export function OutputPanel({ result, items, breakpoints, onCaptureBreakpoint }:
           </div>
           <div style={{ fontSize: 11, color: '#075985', lineHeight: 1.5 }}>
             No consistent row or column alignment detected. Neither grid nor flex can reproduce this arrangement without absolute positioning. Try aligning items to shared rows or columns to get a clean layout output.
+          </div>
+        </div>
+      )}
+
+      {canonicalization?.weakSparse && (
+        <div style={{ padding: '10px 16px', background: canonicalization.applied ? '#ecfdf5' : '#f8fafc', borderBottom: '1px solid #d1fae5' }}>
+          <div style={{ fontSize: 12, color: canonicalization.applied ? '#166534' : '#334155', fontWeight: 600, marginBottom: 3 }}>
+            {gridCandidate?.type === 'grid' && primary.type === 'grid'
+              ? (
+                canonicalization.applied
+                  ? `Weak sparse shape canonicalized as ${canonicalization.templateFamily}`
+                  : 'Weak sparse shape kept literal'
+              )
+              : (
+                canonicalization.applied
+                  ? `Alternate grid canonicalizes as ${canonicalization.templateFamily}`
+                  : 'Alternate grid keeps the literal sparse placement'
+              )}
+          </div>
+          <div style={{ fontSize: 11, color: canonicalization.applied ? '#166534' : '#475569', lineHeight: 1.5 }}>
+            {canonicalization.reasons[0] ?? 'The solver compared literal occupancy with canonical templates.'}
           </div>
         </div>
       )}

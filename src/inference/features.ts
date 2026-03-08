@@ -1,5 +1,5 @@
 import type { Item, Track } from '../types'
-import { groupItemsByRow, mean, median, variance } from './cluster'
+import { groupItemsByColumn, groupItemsByRow, mean, median, variance } from './cluster'
 
 export type TailWindowType = 'none' | 'leading' | 'interior' | 'trailing'
 
@@ -14,9 +14,11 @@ export type InferenceFeatures = {
   numCols: number
   numRows: number
   numRowGroups: number
+  numColGroups: number
   rowThreshold: number
   colThreshold: number
   rowGroups: Item[][]
+  columnGroups: Item[][]
   isEmpty: boolean
   isSingleItem: boolean
   isSingleRow: boolean
@@ -29,14 +31,20 @@ export type InferenceFeatures = {
   rowGapRatios: number[]
   gapRatio: number
   itemsPerRow: number[]
+  itemsPerCol: number[]
   allSameCount: boolean
   columnReuse: ColumnReuseSummary
   maxColumnReuse: number
+  maxItemsPerRow: number
+  maxItemsPerCol: number
+  hasDominantRow: boolean
+  hasDominantColumn: boolean
   isMonoDecreasing: boolean
   firstRowFullest: boolean
   tailRowSize: number
   tailWindowStart: number
   tailWindowType: TailWindowType
+  hasFlexWrapStory: boolean
   defaultFlexDirection: 'row' | 'column'
 }
 
@@ -96,7 +104,9 @@ export function computeFeatures(
   const rowThreshold = mean(items.map((item) => item.height)) * 0.4
   const colThreshold = mean(items.map((item) => item.width)) * 0.4
   const rowGroups = groupItemsByRow(items, rowThreshold)
+  const columnGroups = groupItemsByColumn(items, colThreshold)
   const numRowGroups = rowGroups.length
+  const numColGroups = columnGroups.length
 
   let crossRowAlignedPairs = 0
   let crossRowTotalPairs = 0
@@ -145,12 +155,14 @@ export function computeFeatures(
   const avgGapVariance = rowGapVariances.length > 0 ? mean(rowGapVariances) : 0
   const gapRatio = rowGapRatios.length > 0 ? median(rowGapRatios) : 0
   const itemsPerRow = rowGroups.map((group) => group.length)
+  const itemsPerCol = columnGroups.map((group) => group.length)
   const allSameCount = itemsPerRow.length > 0
     ? itemsPerRow.every((count) => count === itemsPerRow[0])
     : false
 
   const columnReuse = summarizeColumnReuse(rowGroups, colTracks, colThreshold)
   const maxCount = itemsPerRow.length > 0 ? Math.max(...itemsPerRow) : 0
+  const maxItemsPerCol = itemsPerCol.length > 0 ? Math.max(...itemsPerCol) : 0
   const firstGroup = rowGroups[0] ?? []
   const lastGroup = rowGroups[rowGroups.length - 1] ?? []
   const isMonoDecreasing = itemsPerRow.every((count, index) => index === 0 || count <= itemsPerRow[index - 1])
@@ -163,6 +175,7 @@ export function computeFeatures(
 
   const tailRowSize = lastGroup.length
   const tailWindowType = classifyTailWindowType(tailWindowStart, tailRowSize, firstGroup.length)
+  const hasFlexWrapStory = isMonoDecreasing && firstRowFullest && tailWindowStart >= 0
   const defaultFlexDirection: 'row' | 'column' = numCols >= numRows ? 'row' : 'column'
 
   return {
@@ -170,9 +183,11 @@ export function computeFeatures(
     numCols,
     numRows,
     numRowGroups,
+    numColGroups,
     rowThreshold,
     colThreshold,
     rowGroups,
+    columnGroups,
     isEmpty: numItems === 0,
     isSingleItem: numItems === 1,
     isSingleRow: numRows === 1,
@@ -185,14 +200,20 @@ export function computeFeatures(
     rowGapRatios,
     gapRatio,
     itemsPerRow,
+    itemsPerCol,
     allSameCount,
     columnReuse,
     maxColumnReuse: columnReuse.maxColumnReuse,
+    maxItemsPerRow: maxCount,
+    maxItemsPerCol,
+    hasDominantRow: maxCount >= 3,
+    hasDominantColumn: maxItemsPerCol >= 3,
     isMonoDecreasing,
     firstRowFullest,
     tailRowSize,
     tailWindowStart,
     tailWindowType,
+    hasFlexWrapStory,
     defaultFlexDirection,
   }
 }

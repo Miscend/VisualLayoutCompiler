@@ -14,14 +14,21 @@ describe('computeFeatures', () => {
     expect(features.numItems).toBe(5)
     expect(features.numRows).toBe(3)
     expect(features.numCols).toBe(3)
+    expect(features.numColGroups).toBe(3)
     expect(features.itemsPerRow).toEqual([3, 1, 1])
+    expect(features.itemsPerCol).toEqual([1, 3, 1])
     expect(features.allSameCount).toBe(false)
     expect(features.crossRowAlignedPairs).toBe(3)
     expect(features.crossRowTotalPairs).toBe(7)
     expect(features.crossRowAlignment).toBeCloseTo(3 / 7, 5)
     expect(features.maxColumnReuse).toBe(3)
+    expect(features.maxItemsPerRow).toBe(3)
+    expect(features.maxItemsPerCol).toBe(3)
+    expect(features.hasDominantRow).toBe(true)
+    expect(features.hasDominantColumn).toBe(true)
     expect(features.tailWindowStart).toBe(-1)
     expect(features.tailWindowType).toBe('none')
+    expect(features.hasFlexWrapStory).toBe(false)
     expect(features.defaultFlexDirection).toBe('row')
   })
 
@@ -41,6 +48,7 @@ describe('computeFeatures', () => {
     expect(features.tailRowSize).toBe(2)
     expect(features.tailWindowStart).toBe(1)
     expect(features.tailWindowType).toBe('interior')
+    expect(features.hasFlexWrapStory).toBe(true)
     expect(features.crossRowAlignedPairs).toBe(2)
     expect(features.crossRowTotalPairs).toBe(8)
     expect(features.crossRowAlignment).toBeCloseTo(0.25, 5)
@@ -56,5 +64,23 @@ describe('computeFeatures', () => {
     expect(features.isSingleRow).toBe(true)
     expect(features.isSingleColumn).toBe(false)
     expect(features.defaultFlexDirection).toBe('row')
+  })
+
+  it('marks hollow diamonds as weak on both axes', () => {
+    const features = buildFeatures([
+      makeItem('a', 90, 0),
+      makeItem('b', 0, 90),
+      makeItem('c', 180, 90),
+      makeItem('d', 90, 180),
+    ])
+
+    expect(features.itemsPerRow).toEqual([1, 2, 1])
+    expect(features.itemsPerCol).toEqual([1, 2, 1])
+    expect(features.maxItemsPerRow).toBe(2)
+    expect(features.maxItemsPerCol).toBe(2)
+    expect(features.hasDominantRow).toBe(false)
+    expect(features.hasDominantColumn).toBe(false)
+    expect(features.hasFlexWrapStory).toBe(false)
+    expect(features.crossRowAlignment).toBeLessThan(0.34)
   })
 })
