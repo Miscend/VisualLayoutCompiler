@@ -3,6 +3,7 @@ import type { GridLayout, FlexLayout, LayoutCandidate, Item } from '../types'
 type Props = {
   candidate: LayoutCandidate
   items: Item[]
+  intrinsic?: boolean
 }
 
 // Palette of pastel colors for item boxes
@@ -28,18 +29,18 @@ function tracksToCSS(tracks: { size: number; unit: string }[]): string {
   return tracks.map(fmt).join(' ')
 }
 
-export function LivePreview({ candidate, items }: Props) {
+export function LivePreview({ candidate, items, intrinsic = false }: Props) {
   const { layout } = candidate
 
   if (layout.type === 'grid') {
-    return <GridPreview layout={layout} items={items} />
+    return <GridPreview layout={layout} items={items} intrinsic={intrinsic} />
   }
-  return <FlexPreview layout={layout} items={items} />
+  return <FlexPreview layout={layout} items={items} intrinsic={intrinsic} />
 }
 
 // ─── Grid Preview ─────────────────────────────────────────────────────────────
 
-function GridPreview({ layout, items }: { layout: GridLayout; items: Item[] }) {
+function GridPreview({ layout, items, intrinsic }: { layout: GridLayout; items: Item[]; intrinsic: boolean }) {
   const containerStyle: React.CSSProperties = {
     display: 'grid',
     gridTemplateColumns: tracksToCSS(layout.columns),
@@ -47,7 +48,7 @@ function GridPreview({ layout, items }: { layout: GridLayout; items: Item[] }) {
     gap: layout.gapX === layout.gapY
       ? `${layout.gapX}px`
       : `${layout.gapY}px ${layout.gapX}px`,
-    width: '100%',
+    width: intrinsic ? 'fit-content' : '100%',
     minHeight: 40,
   }
 
@@ -94,14 +95,14 @@ function GridPreview({ layout, items }: { layout: GridLayout; items: Item[] }) {
 
 // ─── Flex Preview ─────────────────────────────────────────────────────────────
 
-function FlexPreview({ layout, items }: { layout: FlexLayout; items: Item[] }) {
+function FlexPreview({ layout, items, intrinsic }: { layout: FlexLayout; items: Item[]; intrinsic: boolean }) {
   const containerStyle: React.CSSProperties = {
-    display: 'flex',
+    display: intrinsic ? 'inline-flex' : 'flex',
     flexDirection: layout.direction,
     flexWrap: layout.wrap,
     justifyContent: layout.justifyContent,
     alignItems: layout.alignItems,
-    width: '100%',
+    width: intrinsic ? 'fit-content' : '100%',
     minHeight: 40,
   }
 

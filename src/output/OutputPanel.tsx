@@ -20,23 +20,47 @@ export function OutputPanel({ result, items, breakpoints, onCaptureBreakpoint }:
   const [showAmbiguity, setShowAmbiguity] = useState(false)
   const [fittedZoom, setFittedZoom] = useState(true)
   const [previewAreaSize, setPreviewAreaSize] = useState({ width: 0, height: 0 })
-  const roRef = useRef<ResizeObserver | null>(null)
+  const [previewContentSize, setPreviewContentSize] = useState({ width: 0, height: 0 })
+  const previewAreaRoRef = useRef<ResizeObserver | null>(null)
+  const previewContentRoRef = useRef<ResizeObserver | null>(null)
 
   // Callback ref: reattaches the ResizeObserver every time the node mounts.
   // The preview viewport is conditionally rendered behind activeTab === 'preview',
   // so switching tabs unmounts and remounts it — a plain useEffect([], []) would
   // observe the initial node and then never update after remount.
   const previewAreaRef = useCallback((el: HTMLDivElement | null) => {
-    if (roRef.current) {
-      roRef.current.disconnect()
-      roRef.current = null
+    if (previewAreaRoRef.current) {
+      previewAreaRoRef.current.disconnect()
+      previewAreaRoRef.current = null
     }
     if (!el) return
     const ro = new ResizeObserver(() =>
       setPreviewAreaSize({ width: el.clientWidth, height: el.clientHeight })
     )
     ro.observe(el)
-    roRef.current = ro
+    previewAreaRoRef.current = ro
+  }, [])
+
+  const previewContentRef = useCallback((el: HTMLDivElement | null) => {
+    if (previewContentRoRef.current) {
+      previewContentRoRef.current.disconnect()
+      previewContentRoRef.current = null
+    }
+    if (!el) {
+      setPreviewContentSize({ width: 0, height: 0 })
+      return
+    }
+
+    const updateSize = () =>
+      setPreviewContentSize({
+        width: Math.max(el.offsetWidth, el.scrollWidth),
+        height: Math.max(el.offsetHeight, el.scrollHeight),
+      })
+
+    const ro = new ResizeObserver(updateSize)
+    ro.observe(el)
+    updateSize()
+    previewContentRoRef.current = ro
   }, [])
 
   // Summarise active overrides for the status banner
@@ -228,26 +252,40 @@ export function OutputPanel({ result, items, breakpoints, onCaptureBreakpoint }:
             {/* Preview viewport — flex:1 so it fills remaining height */}
             <div ref={previewAreaRef} style={{ flex: 1, position: 'relative', minHeight: 0, overflow: fittedZoom ? 'hidden' : 'auto' }}>
               {fittedZoom && items.length > 0 && previewAreaSize.width > 0 && previewAreaSize.height > 0 ? (() => {
-                // Compute natural size from layout structure, not canvas positions.
-                // Canvas positions don't reflect CSS grid track sizes + gaps.
-                let naturalW: number
-                let naturalH: number
                 if (primary.layout.type === 'grid') {
                   const gl = primary.layout as GridLayout
-                  naturalW = gl.columns.reduce((s, c) => s + (c.unit === 'fr' ? 100 * c.size : c.size), 0)
+                  const naturalW = gl.columns.reduce((s, c) => s + (c.unit === 'fr' ? 100 * c.size : c.size), 0)
                     + gl.gapX * Math.max(0, gl.columns.length - 1)
-                  naturalH = gl.rows.reduce((s, r) => s + (r.unit === 'fr' ? 80 * r.size : r.size), 0)
+                  const naturalH = gl.rows.reduce((s, r) => s + (r.unit === 'fr' ? 80 * r.size : r.size), 0)
                     + gl.gapY * Math.max(0, gl.rows.length - 1)
-                } else {
-                  naturalW = Math.max(...items.map((i) => i.x + i.width))
-                  naturalH = Math.max(...items.map((i) => i.y + i.height))
+                  const scale = Math.min(
+                    1,
+                    previewAreaSize.width / Math.max(naturalW, 1),
+                    previewAreaSize.height / Math.max(naturalH, 1),
+                  )
+                  return (
+                    <div style={{ position: 'absolute', top: 0, left: 0, width: naturalW, transformOrigin: 'top left', transform: `scale(${scale})` }}>
+                      <LivePreview candidate={primary} items={items} />
+                    </div>
+                  )
                 }
-                naturalW = Math.max(naturalW, 1)
-                naturalH = Math.max(naturalH, 1)
+
+                const naturalW = Math.max(previewContentSize.width || previewAreaSize.width, 1)
+                const naturalH = Math.max(previewContentSize.height, 1)
                 const scale = Math.min(1, previewAreaSize.width / naturalW, previewAreaSize.height / naturalH)
+
                 return (
-                  <div style={{ position: 'absolute', top: 0, left: 0, width: naturalW, transformOrigin: 'top left', transform: `scale(${scale})` }}>
-                    <LivePreview candidate={primary} items={items} />
+                  <div
+                    ref={previewContentRef}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      transformOrigin: 'top left',
+                      transform: `scale(${scale})`,
+                    }}
+                  >
+                    <LivePreview candidate={primary} items={items} intrinsic />
                   </div>
                 )
               })() : (

@@ -23,6 +23,7 @@ import {
   defaultClassifierConfig,
   defaultInferencePolicy,
 } from './policy'
+import { applyPinnedAxisConstraints } from './constraints'
 import { preprocess } from './preprocess'
 import { inferSizing } from './sizing'
 import { computeSpans, inferGaps } from './spans'
@@ -57,12 +58,14 @@ export function inferLayout(
     return emptyResult(warnings)
   }
 
+  const constrainedItems = applyPinnedAxisConstraints(items, constraints)
+
   // ── Stage 2: Cluster ────────────────────────────────────────────────────────
-  const { colThreshold, rowThreshold } = computeThresholds(items)
-  const { colTracks, rowTracks } = detectTracks(items, colThreshold, rowThreshold)
+  const { colThreshold, rowThreshold } = computeThresholds(constrainedItems)
+  const { colTracks, rowTracks } = detectTracks(constrainedItems, colThreshold, rowThreshold)
 
   // ── Stage 3: Features / classify ───────────────────────────────────────────
-  const features = computeFeatures(items, colTracks, rowTracks)
+  const features = computeFeatures(constrainedItems, colTracks, rowTracks)
   const patternClass = classifyPattern(features, defaultClassifierConfig)
   const baseLiteralDecision = decide(features, patternClass, defaultInferencePolicy)
   const baseLiteralConfidence = calibrateConfidence(
@@ -73,9 +76,9 @@ export function inferLayout(
   )
 
   // ── Stage 4: Occupancy ──────────────────────────────────────────────────────
-  const occupancy = buildOccupancy(items, colTracks, rowTracks, warnings)
+  const occupancy = buildOccupancy(constrainedItems, colTracks, rowTracks, warnings)
 
-  const literalPlacements = computeSpans(items, occupancy)
+  const literalPlacements = computeSpans(constrainedItems, occupancy)
 
   // Stage 10a: span overrides
   if (constraints?.spans) {
@@ -110,7 +113,7 @@ export function inferLayout(
   }
 
   const canonicalizedGrid = maybeCanonicalizeWeakSparseGrid({
-    items,
+    items: constrainedItems,
     features,
     patternClass,
     literalLayout: literalGridLayout,
@@ -208,7 +211,7 @@ export function inferLayout(
 
   // ── Helper: build flex layout ───────────────────────────────────────────────
   const buildFlex = () => {
-    const layout = inferFlex(items, colTracks, rowTracks, canvasWidth, canvasHeight)
+    const layout = inferFlex(constrainedItems, colTracks, rowTracks, canvasWidth, canvasHeight)
     // Stage 10c: justify-content pin
     if (constraints?.justifyContent) layout.justifyContent = constraints.justifyContent
     return layout

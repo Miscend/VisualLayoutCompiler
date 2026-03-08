@@ -113,6 +113,9 @@ function inferJustifyContent(
   direction: 'row' | 'column',
   canvasDim: number,
 ): JustifyContent {
+  const sparseWrapOverride = inferSparseWrapJustify(lineGroups, direction)
+  if (sparseWrapOverride) return sparseWrapOverride
+
   // Analyze gaps in the first (or most populated) line group
   const primaryGroup = lineGroups.reduce(
     (best, g) => (g.length > best.length ? g : best),
@@ -187,6 +190,42 @@ function inferJustifyContent(
 
   candidates.sort((a, b) => a.error - b.error)
   return candidates[0].name
+}
+
+function inferSparseWrapJustify(
+  lineGroups: Item[][],
+  direction: 'row' | 'column',
+): JustifyContent | undefined {
+  const nonEmptyGroups = lineGroups.filter((group) => group.length > 0)
+  const totalItems = nonEmptyGroups.reduce((sum, group) => sum + group.length, 0)
+
+  if (totalItems !== 3 || nonEmptyGroups.length !== 2) return undefined
+
+  const baseGroup = nonEmptyGroups.find((group) => group.length === 2)
+  const apexGroup = nonEmptyGroups.find((group) => group.length === 1)
+  if (!baseGroup || !apexGroup) return undefined
+
+  const summarize = (group: Item[]) => {
+    const starts = group.map((item) => (direction === 'row' ? item.x : item.y))
+    const ends = group.map((item) =>
+      direction === 'row' ? item.x + item.width : item.y + item.height,
+    )
+    const start = Math.min(...starts)
+    const end = Math.max(...ends)
+    return {
+      start,
+      end,
+      center: (start + end) / 2,
+    }
+  }
+
+  const base = summarize(baseGroup)
+  const apex = summarize(apexGroup)
+  const baseSpan = Math.max(1, base.end - base.start)
+  const normalizedOffset = (apex.center - base.center) / baseSpan
+
+  if (Math.abs(normalizedOffset) <= 0.18) return 'center'
+  return normalizedOffset < 0 ? 'flex-start' : 'flex-end'
 }
 
 function inferAlignItems(lineGroups: Item[][], direction: 'row' | 'column'): AlignItems {
