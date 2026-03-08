@@ -163,8 +163,14 @@ export function decide(
       if (packedFromLeft) {
         flexScore += 20
       } else {
-        // Short row is in interior columns, not packed from left → sparse grid, not flex-wrap
-        gridScore += 30
+        // Short row sits in interior columns (NOT packed from left).
+        // Only award the sparse-grid bonus when there is actual cross-row column alignment:
+        // items must demonstrably reuse column tracks from the full row.
+        // Without this guard, a right-aligned or centered flex-wrap row whose items
+        // happen to land near a column position would be misclassified as grid.
+        if (crossRowAlignment > 0.25) {
+          gridScore += 30
+        }
       }
     }
   }
