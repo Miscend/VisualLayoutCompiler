@@ -281,11 +281,14 @@ export function OutputPanel({ result, items, breakpoints, onCaptureBreakpoint }:
                       position: 'absolute',
                       top: 0,
                       left: 0,
+                      // Keep fitted flex previews under the same width constraint as normal preview
+                      // so flex-wrap chooses the same line breaks before scaling.
+                      width: '100%',
                       transformOrigin: 'top left',
                       transform: `scale(${scale})`,
                     }}
                   >
-                    <LivePreview candidate={primary} items={items} intrinsic />
+                    <LivePreview candidate={primary} items={items} />
                   </div>
                 )
               })() : (
