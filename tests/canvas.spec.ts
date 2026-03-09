@@ -152,6 +152,29 @@ test('promote-to-grid suggestion persists after drag and applies without creatin
   await expect(suggestion).toHaveCount(0)
 })
 
+test('deleting an item clears item-level overrides and hides the overrides banner', async ({ page }) => {
+  await page.goto('/')
+  await placeItems(page, [
+    { x: 0, y: 0, w: 80, h: 80 },
+    { x: 90, y: 0, w: 80, h: 80 },
+    { x: 0, y: 90, w: 80, h: 80 },
+    { x: 90, y: 90, w: 80, h: 80 },
+  ])
+
+  await applyConstraint(page, { spans: { '0': { cols: 2, rows: 1 } } })
+  await expect(page.getByText('Overrides:')).toBeVisible()
+
+  await page.click('[data-item-id="0"]')
+  await page.click('[data-item-id="0"] button')
+
+  await expect(page.locator('[data-item-id="0"]')).toHaveCount(0)
+  await expect(page.getByText('Overrides:')).toHaveCount(0)
+
+  const constraints = await getUserConstraints(page)
+  const spans = constraints.spans as Record<string, unknown> | undefined
+  expect(spans).toBeUndefined()
+})
+
 // ─── Grid detection ───────────────────────────────────────────────────────────
 
 test('3x3 dense grid detected as grid', async ({ page }) => {
@@ -504,6 +527,21 @@ test('orientation field reflects canvas aspect ratio', async ({ page }) => {
   bps = await getBreakpoints(page)
   const portraitBp = bps.find((b) => b.width === 400)
   expect(portraitBp?.orientation).toBe('portrait')
+})
+
+test('same width keeps distinct breakpoints per orientation', async ({ page }) => {
+  await page.goto('/')
+  await placeItems(page, [{ x: 0, y: 0, w: 80, h: 80 }])
+
+  await setCanvasSize(page, 400, 1000) // portrait
+  await page.waitForTimeout(100)
+  await setCanvasSize(page, 400, 300) // landscape
+  await page.waitForTimeout(100)
+
+  const bps = await getBreakpoints(page)
+  const width400 = bps.filter((b) => b.width === 400)
+  expect(width400).toHaveLength(2)
+  expect(width400.map((b) => b.orientation).sort()).toEqual(['landscape', 'portrait'])
 })
 
 test('manual capture adds breakpoint even without structural change', async ({ page }) => {

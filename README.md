@@ -106,6 +106,21 @@ Current override support:
 
 The ambiguity/override UI surfaces canonicalization controls whenever a grid candidate carries weak sparse metadata, even if flex is primary.
 
+Deleting an item also prunes item-linked constraints from the store, so stale per-item override badges do not linger after removal.
+
+## Responsive Breakpoints
+
+Responsive snapshots are captured from canvas viewport changes and exported as media-query CSS.
+
+Current behavior:
+- Auto-capture records a snapshot when either layout structure changes or orientation bucket changes.
+- Snapshots are keyed by `(width, orientation)` rather than width alone, so the same width can preserve separate portrait, square, and landscape states.
+- Orientation buckets match app inference thresholds:
+  `landscape` when `w / h > 6/5`, `portrait` when `w / h < 5/6`, and `square` for the inclusive middle range.
+- Responsive CSS generation adds orientation constraints to each breakpoint query:
+  `landscape` uses `(aspect-ratio > 6/5)`, `portrait` uses `(aspect-ratio < 5/6)`, and `square` uses `(aspect-ratio >= 5/6) and (aspect-ratio <= 6/5)`.
+- This keeps same-width, multi-orientation snapshots from collapsing into conflicting duplicate `@media (min-width: Xpx)` blocks.
+
 ## Testing
 
 Relevant coverage for the canonicalization layer:
@@ -116,6 +131,8 @@ Relevant coverage for the canonicalization layer:
 - [src/inference/__tests__/calibration.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/calibration.test.ts): per-candidate confidence calibration
 - [src/inference/__tests__/classifier.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/classifier.test.ts): weak sparse classification
 - [src/inference/__tests__/features.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/features.test.ts): raw weakness signal coverage
+- [src/inference/__tests__/responsive.test.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/src/inference/__tests__/responsive.test.ts): orientation-aware responsive CSS emission
+- [tests/canvas.spec.ts](/Users/zimunda/Documents/projects/javascript/VisualCompiler/tests/canvas.spec.ts): browser capture behavior for orientation field, same-width orientation snapshots, and delete-time override cleanup
 
 Recommended verification before committing:
 - `npm run test:unit`

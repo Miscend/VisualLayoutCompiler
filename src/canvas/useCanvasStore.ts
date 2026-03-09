@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { nanoid } from 'nanoid'
-import type { Item, UserConstraints, BreakpointSnapshot } from '../types'
+import type { Item, UserConstraints, BreakpointSnapshot, Orientation } from '../types'
 import type { SnapGuide, SnapSuggestion } from './snapping'
 
 type CanvasState = {
@@ -21,13 +21,43 @@ type CanvasState = {
   setConstraint: (constraints: UserConstraints) => void
   clearConstraints: () => void
   captureBreakpoint: (snapshot: BreakpointSnapshot) => void
-  removeBreakpoint: (width: number) => void
+  removeBreakpoint: (width: number, orientation?: Orientation) => void
   clearBreakpoints: () => void
   setSnapGuides: (guides: SnapGuide[]) => void
   clearSnapGuides: () => void
   clearSnapFeedback: () => void
   setSnapSuggestion: (suggestion?: SnapSuggestion) => void
   clearSnapSuggestion: () => void
+}
+
+function pruneGroups(groups: string[][] | undefined, removedId: string): string[][] | undefined {
+  if (!groups) return undefined
+  const next = groups
+    .map((group) => group.filter((id) => id !== removedId))
+    .filter((group) => group.length > 1)
+  return next.length > 0 ? next : undefined
+}
+
+function pruneConstraintsForRemovedItem(
+  constraints: UserConstraints,
+  removedId: string,
+): UserConstraints {
+  const next: UserConstraints = { ...constraints }
+
+  if (constraints.spans) {
+    const spanEntries = Object.entries(constraints.spans).filter(([itemId]) => itemId !== removedId)
+    next.spans = spanEntries.length > 0 ? Object.fromEntries(spanEntries) : undefined
+  }
+
+  if (constraints.pinnedRows) {
+    next.pinnedRows = pruneGroups(constraints.pinnedRows, removedId)
+  }
+
+  if (constraints.pinnedCols) {
+    next.pinnedCols = pruneGroups(constraints.pinnedCols, removedId)
+  }
+
+  return next
 }
 
 export const useCanvasStore = create<CanvasState>((set) => ({
@@ -54,6 +84,7 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     set((state) => ({
       items: state.items.filter((item) => item.id !== id),
       selectedId: state.selectedId === id ? null : state.selectedId,
+      userConstraints: pruneConstraintsForRemovedItem(state.userConstraints, id),
       snapGuides: [],
       snapSuggestion: undefined,
     })),
@@ -69,8 +100,10 @@ export const useCanvasStore = create<CanvasState>((set) => ({
 
   captureBreakpoint: (snapshot) =>
     set((state) => {
-      // Replace existing snapshot at this width or append
-      const existing = state.breakpoints.findIndex((b) => b.width === snapshot.width)
+      // Replace existing snapshot at this width + orientation or append
+      const existing = state.breakpoints.findIndex(
+        (b) => b.width === snapshot.width && b.orientation === snapshot.orientation,
+      )
       if (existing >= 0) {
         const next = [...state.breakpoints]
         next[existing] = snapshot
@@ -79,8 +112,12 @@ export const useCanvasStore = create<CanvasState>((set) => ({
       return { breakpoints: [...state.breakpoints, snapshot] }
     }),
 
-  removeBreakpoint: (width) =>
-    set((state) => ({ breakpoints: state.breakpoints.filter((b) => b.width !== width) })),
+  removeBreakpoint: (width, orientation) =>
+    set((state) => ({
+      breakpoints: state.breakpoints.filter(
+        (b) => b.width !== width || (orientation != null && b.orientation !== orientation),
+      ),
+    })),
 
   clearBreakpoints: () => set({ breakpoints: [] }),
 

@@ -32,8 +32,8 @@ export default function App() {
   const breakpointsRef = useRef(breakpoints)
   breakpointsRef.current = breakpoints
 
-  // Auto-capture a breakpoint whenever the canvas dimensions change AND the
-  // resulting layout structure differs from the last captured snapshot.
+  // Auto-capture a breakpoint whenever the canvas dimensions change and either
+  // the layout structure OR orientation differs from the last snapshot.
   useEffect(() => {
     const result = resultRef.current
     if (!result) return
@@ -43,9 +43,11 @@ export default function App() {
     const key = layoutKey(snapshot)
 
     const bps = breakpointsRef.current
-    const lastKey = bps.length > 0 ? layoutKey(bps[bps.length - 1]) : null
+    const last = bps.length > 0 ? bps[bps.length - 1] : null
+    const lastKey = last ? layoutKey(last) : null
+    const orientationChanged = last ? last.orientation !== orientation : true
 
-    if (key !== lastKey) {
+    if (key !== lastKey || orientationChanged) {
       captureBreakpoint(snapshot)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps

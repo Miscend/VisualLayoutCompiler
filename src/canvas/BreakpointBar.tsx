@@ -72,19 +72,20 @@ export function BreakpointBar({ breakpoints, canvasWidth, barWidth }: Props) {
       {/* Captured breakpoint markers */}
       {breakpoints.map((bp) => {
         const x = toX(bp.width)
+        const yOffset = bp.orientation === 'portrait' ? 6 : bp.orientation === 'landscape' ? -6 : 0
         return (
           <div
-            key={bp.width}
-            title={`${bp.width}px — click to jump, right-click to remove`}
+            key={`${bp.width}-${bp.orientation}`}
+            title={`${bp.width}px (${bp.orientation}) — click to jump, right-click to remove`}
             onClick={() => setCanvasSize(bp.width, bp.height)}
             onContextMenu={(e) => {
               e.preventDefault()
-              removeBreakpoint(bp.width)
+              removeBreakpoint(bp.width, bp.orientation)
             }}
             style={{
               position: 'absolute',
               left: x - 6,
-              top: '50%',
+              top: `calc(50% + ${yOffset}px)`,
               transform: 'translateY(-50%)',
               width: 12,
               height: 12,

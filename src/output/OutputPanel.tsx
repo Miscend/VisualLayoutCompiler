@@ -321,9 +321,11 @@ export function OutputPanel({ result, items, breakpoints, onCaptureBreakpoint }:
             {breakpoints.length > 0 ? (
               <>
                 <div style={{ padding: '8px 12px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {[...breakpoints].sort((a, b) => a.width - b.width).map((bp) => (
+                  {[...breakpoints]
+                    .sort((a, b) => a.width - b.width || a.orientation.localeCompare(b.orientation))
+                    .map((bp) => (
                     <span
-                      key={bp.width}
+                      key={`${bp.width}-${bp.orientation}`}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -361,7 +363,7 @@ export function OutputPanel({ result, items, breakpoints, onCaptureBreakpoint }:
               </>
             ) : (
               <div style={{ padding: 24, color: '#94a3b8', fontSize: 13 }}>
-                Resize the canvas to capture breakpoints. Each time the layout structure changes a snapshot is recorded automatically.
+                Resize the canvas to capture breakpoints. A snapshot is recorded automatically when layout structure or orientation changes.
               </div>
             )}
           </div>
