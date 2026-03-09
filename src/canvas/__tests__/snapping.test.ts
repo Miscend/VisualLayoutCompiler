@@ -93,4 +93,76 @@ describe('applySoftSnap', () => {
       label: 'strengthens grid structure',
     })
   })
+
+  it('emits ghost rows, ghost columns, and a promote-to-grid action for a single missing cell', () => {
+    const result = applySoftSnap(
+      { id: 'drag', x: 92, y: 92, width: 80, height: 80 },
+      [
+        makeItem('a', 0, 0),
+        makeItem('b', 90, 0),
+        makeItem('c', 0, 90),
+      ],
+      { enableCoarseGrid: false },
+    )
+
+    expect(result.x).toBe(90)
+    expect(result.y).toBe(90)
+    expect(result.guides).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'line', axis: 'x', source: 'ghost' }),
+        expect.objectContaining({ kind: 'line', axis: 'y', source: 'ghost' }),
+        expect.objectContaining({ kind: 'target', x: 90, y: 90 }),
+      ]),
+    )
+    expect(result.suggestion).toEqual({
+      kind: 'promote-grid',
+      label: 'Promote to grid',
+      pattern: 'grid',
+      action: {
+        type: 'move-item',
+        itemId: 'drag',
+        x: 90,
+        y: 90,
+      },
+    })
+  })
+
+  it('does not surface composition guides when the missing cell target is too far away', () => {
+    const result = applySoftSnap(
+      { id: 'drag', x: 140, y: 140, width: 80, height: 80 },
+      [
+        makeItem('a', 0, 0),
+        makeItem('b', 90, 0),
+        makeItem('c', 0, 90),
+      ],
+      { enableCoarseGrid: false },
+    )
+
+    expect(result.x).toBe(140)
+    expect(result.y).toBe(140)
+    expect(result.guides).toEqual([])
+    expect(result.suggestion).toBeUndefined()
+  })
+
+  it('completes a plus pattern with ghost track guides', () => {
+    const result = applySoftSnap(
+      { id: 'drag', x: 88, y: 88, width: 80, height: 80 },
+      [
+        makeItem('top', 90, 0),
+        makeItem('left', 0, 90),
+        makeItem('right', 180, 90),
+        makeItem('bottom', 90, 180),
+      ],
+      { enableCoarseGrid: false },
+    )
+
+    expect(result.x).toBe(90)
+    expect(result.y).toBe(90)
+    expect(result.guides.filter((guide) => guide.kind === 'line' && guide.source === 'ghost')).toHaveLength(6)
+    expect(result.suggestion).toEqual({
+      kind: 'grid',
+      label: 'completes plus pattern',
+      pattern: 'plus',
+    })
+  })
 })

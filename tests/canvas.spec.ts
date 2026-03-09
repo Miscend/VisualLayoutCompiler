@@ -50,6 +50,17 @@ async function getItems(page: Page): Promise<Array<{ id: string; x: number; y: n
   })
 }
 
+async function getUserConstraints(page: Page): Promise<Record<string, unknown>> {
+  return page.evaluate(() => {
+    const store = (window as unknown as Record<string, unknown>)['__canvasStore'] as {
+      getState: () => {
+        userConstraints: Record<string, unknown>
+      }
+    }
+    return store.getState().userConstraints
+  })
+}
+
 async function dragItem(page: Page, itemId: string, deltaX: number, deltaY: number, options?: { alt?: boolean }) {
   const item = page.locator(`[data-item-id="${itemId}"]`)
   const box = await item.boundingBox()
@@ -110,6 +121,35 @@ test('dragging near the canvas edge clamps item bounds with and without Alt bypa
   ;[item] = await getItems(page)
   expect(item.x).toBe(720)
   expect(item.y).toBe(520)
+})
+
+test('promote-to-grid suggestion persists after drag and applies without creating overrides', async ({ page }) => {
+  await page.goto('/')
+  await placeItems(page, [
+    { x: 0, y: 0, w: 80, h: 80 },
+    { x: 90, y: 0, w: 80, h: 80 },
+    { x: 0, y: 90, w: 80, h: 80 },
+    { x: 150, y: 150, w: 80, h: 80 },
+  ])
+
+  await dragItem(page, '3', -58, -58)
+
+  const suggestion = page.getByTestId('snap-suggestion')
+  await expect(suggestion).toContainText('Promote to grid')
+  await expect(page.getByTestId('snap-suggestion-apply')).toBeVisible()
+
+  await page.getByTestId('snap-suggestion-apply').click()
+
+  const items = await getItems(page)
+  const dragged = items.find((item) => item.id === '3')
+  expect(dragged?.x).toBe(90)
+  expect(dragged?.y).toBe(90)
+  expect(await getUserConstraints(page)).toEqual({})
+
+  const result = await getResult(page)
+  expect(result.primary.type).toBe('grid')
+  await expect(page.getByText("Composition doesn't map to a CSS layout model")).toHaveCount(0)
+  await expect(suggestion).toHaveCount(0)
 })
 
 // ─── Grid detection ───────────────────────────────────────────────────────────

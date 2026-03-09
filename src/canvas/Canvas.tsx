@@ -27,7 +27,8 @@ export function Canvas({ result }: Props) {
     addItem,
     setSelected,
     setCanvasSize,
-    clearSnapGuides,
+    clearSnapFeedback,
+    updateItem,
   } =
     useCanvasStore()
 
@@ -72,7 +73,7 @@ export function Canvas({ result }: Props) {
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target === e.currentTarget) {
       setSelected(null)
-      clearSnapGuides()
+      clearSnapFeedback()
     }
   }
 
@@ -154,7 +155,18 @@ export function Canvas({ result }: Props) {
           {items.map((item) => <DraggableItem key={item.id} item={item} />)}
 
           <SnapGuideOverlay guides={snapGuides} canvasWidth={canvasWidth} canvasHeight={canvasHeight} />
-          <SnapSuggestionOverlay suggestion={snapSuggestion} />
+          <SnapSuggestionOverlay
+            suggestion={snapSuggestion}
+            onApply={() => {
+              if (snapSuggestion?.action?.type !== 'move-item' || !snapSuggestion.action.itemId) return
+              updateItem(snapSuggestion.action.itemId, {
+                x: snapSuggestion.action.x,
+                y: snapSuggestion.action.y,
+              })
+              clearSnapFeedback()
+            }}
+            onDismiss={clearSnapFeedback}
+          />
 
           {/* Item override overlay for selected item */}
           {selectedId && result && (() => {
@@ -204,31 +216,83 @@ export function Canvas({ result }: Props) {
   )
 }
 
-function SnapSuggestionOverlay({ suggestion }: { suggestion?: SnapSuggestion }) {
+function SnapSuggestionOverlay({
+  suggestion,
+  onApply,
+  onDismiss,
+}: {
+  suggestion?: SnapSuggestion
+  onApply: () => void
+  onDismiss: () => void
+}) {
   if (!suggestion) return null
 
-  const palette = suggestion.kind === 'grid'
+  const palette = suggestion.kind === 'grid' || suggestion.kind === 'promote-grid'
     ? { bg: '#dbeafe', fg: '#1d4ed8', border: '#93c5fd' }
     : { bg: '#dcfce7', fg: '#166534', border: '#86efac' }
+  const actionable = suggestion.kind === 'promote-grid' && suggestion.action?.type === 'move-item'
 
   return (
     <div
+      data-testid="snap-suggestion"
       style={{
         position: 'absolute',
         left: 12,
         bottom: 12,
-        padding: '6px 10px',
-        borderRadius: 999,
+        padding: actionable ? '8px 10px' : '6px 10px',
+        borderRadius: actionable ? 14 : 999,
         fontSize: 11,
         fontWeight: 700,
         background: palette.bg,
         color: palette.fg,
         border: `1px solid ${palette.border}`,
         boxShadow: '0 6px 18px rgba(15, 23, 42, 0.12)',
-        pointerEvents: 'none',
+        pointerEvents: 'auto',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
       }}
     >
-      {suggestion.label}
+      <span>{suggestion.label}</span>
+      {actionable && (
+        <button
+          data-testid="snap-suggestion-apply"
+          onClick={(e) => {
+            e.stopPropagation()
+            onApply()
+          }}
+          style={{
+            border: `1px solid ${palette.border}`,
+            background: '#fff',
+            color: palette.fg,
+            borderRadius: 999,
+            padding: '3px 8px',
+            cursor: 'pointer',
+            fontSize: 11,
+            fontWeight: 700,
+          }}
+        >
+          Apply
+        </button>
+      )}
+      <button
+        aria-label="Dismiss snap suggestion"
+        onClick={(e) => {
+          e.stopPropagation()
+          onDismiss()
+        }}
+        style={{
+          border: 'none',
+          background: 'transparent',
+          color: palette.fg,
+          cursor: 'pointer',
+          fontSize: 12,
+          lineHeight: 1,
+          padding: 0,
+        }}
+      >
+        ×
+      </button>
     </div>
   )
 }
@@ -251,6 +315,8 @@ function SnapGuideOverlay({
           if (guide.kind === 'line') {
             const stroke = guide.source === 'grid'
               ? '#94a3b8'
+              : guide.source === 'ghost'
+                ? '#60a5fa'
               : guide.source === 'center'
                 ? '#06b6d4'
                 : '#2563eb'
@@ -264,7 +330,7 @@ function SnapGuideOverlay({
                     x2={guide.position}
                     y2={canvasHeight}
                     stroke={stroke}
-                    strokeDasharray={guide.source === 'grid' ? '4 4' : '6 4'}
+                    strokeDasharray={guide.source === 'grid' || guide.source === 'ghost' ? '4 4' : '6 4'}
                     strokeWidth={1.5}
                     opacity={0.9}
                   />
@@ -277,11 +343,28 @@ function SnapGuideOverlay({
                     x2={canvasWidth}
                     y2={guide.position}
                     stroke={stroke}
-                    strokeDasharray={guide.source === 'grid' ? '4 4' : '6 4'}
+                    strokeDasharray={guide.source === 'grid' || guide.source === 'ghost' ? '4 4' : '6 4'}
                     strokeWidth={1.5}
                     opacity={0.9}
                   />
                 )
+          }
+
+          if (guide.kind === 'target') {
+            return (
+              <rect
+                key={`target-${index}`}
+                x={guide.x}
+                y={guide.y}
+                width={guide.width}
+                height={guide.height}
+                rx={6}
+                fill="rgba(37, 99, 235, 0.08)"
+                stroke="#2563eb"
+                strokeWidth={1.5}
+                strokeDasharray="6 4"
+              />
+            )
           }
 
           return guide.axis === 'x'
@@ -319,7 +402,7 @@ function SnapGuideOverlay({
           borderRadius: 999,
           fontSize: 10,
           fontWeight: 600,
-          background: guide.kind === 'gap' ? '#fef3c7' : '#dbeafe',
+          background: guide.kind === 'gap' ? '#fef3c7' : guide.kind === 'target' ? '#dbeafe' : guide.source === 'ghost' ? '#eff6ff' : '#dbeafe',
           color: guide.kind === 'gap' ? '#92400e' : '#1d4ed8',
           border: `1px solid ${guide.kind === 'gap' ? '#fbbf24' : '#93c5fd'}`,
           whiteSpace: 'nowrap',
@@ -336,6 +419,21 @@ function SnapGuideOverlay({
 
           return (
             <div key={`label-${index}`} style={{ ...labelStyle, left, top }}>
+              {guide.label}
+            </div>
+          )
+        }
+
+        if (guide.kind === 'target') {
+          return (
+            <div
+              key={`label-${index}`}
+              style={{
+                ...labelStyle,
+                left: Math.min(Math.max(guide.x + 6, 6), canvasWidth - 96),
+                top: Math.min(Math.max(guide.y - 22, 6), canvasHeight - 24),
+              }}
+            >
               {guide.label}
             </div>
           )

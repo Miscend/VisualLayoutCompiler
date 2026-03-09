@@ -2,6 +2,18 @@
 
 VisualCompiler is a visual-to-CSS layout inference tool. You place rectangles on a canvas and the app infers a likely `grid` or `flex` implementation, previews the result, and emits CSS plus responsive snapshots.
 
+## Canvas Snapping
+
+Canvas dragging uses soft snapping rather than hard layout enforcement.
+
+Current behavior:
+- nearby edges, centers, and repeated gaps still win first for local cleanup
+- composition-level candidates can beat slightly closer local snaps when they complete a stronger global pattern
+- drag overlays can show inferred ghost rows and columns for emerging grid structure
+- sparse shapes such as plus, T, L, and near-complete grids surface multi-item snap targets
+- a `Promote to grid` banner can move the dragged item into the single missing grid cell without creating a persistent layout override
+- holding `Alt` still bypasses all drag-time snapping assistance
+
 ## Development
 
 Requirements:

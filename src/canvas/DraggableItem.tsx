@@ -39,6 +39,8 @@ export function DraggableItem({ item }: Props) {
     setSnapGuides,
     setSnapSuggestion,
     clearSnapGuides,
+    clearSnapSuggestion,
+    snapSuggestion,
   } = useCanvasStore()
   const isSelected = selectedId === item.id
 
@@ -77,9 +79,10 @@ export function DraggableItem({ item }: Props) {
         x = proposedX
         y = proposedY
         clearSnapGuides()
+        clearSnapSuggestion()
       } else {
         const snapResult = applySoftSnap(
-          { x: proposedX, y: proposedY, width: startItem.width, height: startItem.height },
+          { id: item.id, x: proposedX, y: proposedY, width: startItem.width, height: startItem.height },
           items.filter((candidate) => candidate.id !== item.id),
         )
         x = clampToCanvas(snapResult.x, width, canvasWidth)
@@ -89,6 +92,7 @@ export function DraggableItem({ item }: Props) {
       }
     } else {
       clearSnapGuides()
+      clearSnapSuggestion()
       if (handle.includes('e')) width = Math.max(MIN_SIZE, startItem.width + dx)
       if (handle.includes('s')) height = Math.max(MIN_SIZE, startItem.height + dy)
       if (handle.includes('w')) {
@@ -109,6 +113,9 @@ export function DraggableItem({ item }: Props) {
   const handlePointerUp = () => {
     dragRef.current = null
     clearSnapGuides()
+    if (snapSuggestion?.kind !== 'promote-grid') {
+      clearSnapSuggestion()
+    }
   }
 
   const handles: Handle[] = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']

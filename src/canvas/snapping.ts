@@ -1,11 +1,13 @@
 import type { Item } from '../types'
 
+export type CompositionPattern = 'plus' | 't' | 'l' | 'grid'
+
 export type SnapGuide =
   | {
       kind: 'line'
       axis: 'x' | 'y'
       position: number
-      source: 'edge' | 'center' | 'grid'
+      source: 'edge' | 'center' | 'grid' | 'ghost'
       label: string
     }
   | {
@@ -16,10 +18,28 @@ export type SnapGuide =
       crossPosition: number
       label: string
     }
+  | {
+      kind: 'target'
+      x: number
+      y: number
+      width: number
+      height: number
+      label: string
+    }
+
+export type SnapAction =
+  | {
+      type: 'move-item'
+      itemId?: string
+      x: number
+      y: number
+    }
 
 export type SnapSuggestion = {
-  kind: 'grid' | 'flex-row' | 'flex-column'
+  kind: 'grid' | 'flex-row' | 'flex-column' | 'promote-grid'
   label: string
+  pattern?: CompositionPattern
+  action?: SnapAction
 }
 
 export type SnapResult = {
@@ -29,7 +49,7 @@ export type SnapResult = {
   suggestion?: SnapSuggestion
 }
 
-type Rect = Pick<Item, 'x' | 'y' | 'width' | 'height'>
+type Rect = Pick<Item, 'x' | 'y' | 'width' | 'height'> & Partial<Pick<Item, 'id'>>
 
 type SnapOptions = {
   snapTolerance?: number
@@ -37,6 +57,7 @@ type SnapOptions = {
   columnMatchTolerance?: number
   gridSize?: number
   enableCoarseGrid?: boolean
+  compositionDistanceWindow?: number
 }
 
 type AnchorKind = 'start' | 'center' | 'end'
@@ -56,6 +77,44 @@ type AxisCandidate = {
   guides: SnapGuide[]
   structureScore: number
   suggestion?: SnapSuggestion
+  isVirtual?: boolean
+}
+
+type OccupancyAnalysis = {
+  matrix: boolean[][]
+  rowCounts: number[]
+  colCounts: number[]
+  dragRow: number
+  dragCol: number
+}
+
+type PromoteTarget = {
+  x: number
+  y: number
+  colStarts: number[]
+  rowStarts: number[]
+  distance: number
+}
+
+type CompositionAnalysis = {
+  score: number
+  guides: SnapGuide[]
+  suggestion?: SnapSuggestion
+}
+
+type CombinedCandidate = {
+  x: number
+  y: number
+  guides: SnapGuide[]
+  totalDistance: number
+  sourcePriority: number
+  sourcePriorityTotal: number
+  realAxisCount: number
+  reuseWeight: number
+  structureScore: number
+  compositionScore: number
+  suggestion?: SnapSuggestion
+  compositionGuides: SnapGuide[]
 }
 
 const DEFAULT_OPTIONS: Required<SnapOptions> = {
@@ -64,6 +123,7 @@ const DEFAULT_OPTIONS: Required<SnapOptions> = {
   columnMatchTolerance: 24,
   gridSize: 20,
   enableCoarseGrid: true,
+  compositionDistanceWindow: 4,
 }
 
 function mergeTargets(targets: LineTarget[], tolerance: number): LineTarget[] {
@@ -86,12 +146,7 @@ function mergeTargets(targets: LineTarget[], tolerance: number): LineTarget[] {
     }
   }
 
-  return groups.map((group) => ({
-    axis: group.axis,
-    anchor: group.anchor,
-    position: group.position,
-    count: group.count,
-  }))
+  return groups.map(({ total: _total, ...target }) => target)
 }
 
 function buildLineTargets(items: Item[], tolerance: number): LineTarget[] {
@@ -143,7 +198,7 @@ function buildLineCandidate(
     if (distance > tolerance) continue
 
     const snappedPosition = (axis === 'x' ? rect.x : rect.y) + delta
-    const candidate: AxisCandidate = {
+    candidates.push({
       sourcePriority: 0,
       distance,
       reuseWeight: target.count,
@@ -156,9 +211,7 @@ function buildLineCandidate(
         label: lineLabel(axis, target.anchor, target.count),
       }],
       structureScore: 0,
-    }
-
-    candidates.push(candidate)
+    })
   }
 
   return candidates
@@ -246,7 +299,7 @@ function buildGapCandidate(
       const distance = Math.abs(candidatePosition.snappedPosition - currentPosition)
       if (distance > tolerance) continue
 
-      const candidate: AxisCandidate = {
+      candidates.push({
         sourcePriority: 1,
         distance,
         reuseWeight: 1,
@@ -260,9 +313,7 @@ function buildGapCandidate(
           label: `gap ${Math.round(gap)}`,
         }],
         structureScore: 0,
-      }
-
-      candidates.push(candidate)
+      })
     }
   }
 
@@ -294,33 +345,6 @@ function buildGridCandidate(
     }],
     structureScore: 0,
   }
-}
-
-function pickAxisCandidate(candidates: Array<AxisCandidate | null>): AxisCandidate | null {
-  const available = candidates.filter((candidate): candidate is AxisCandidate => candidate !== null)
-  if (available.length === 0) return null
-
-  available.sort((a, b) => {
-    if (a.sourcePriority !== b.sourcePriority) return a.sourcePriority - b.sourcePriority
-    if (a.distance !== b.distance) return a.distance - b.distance
-    return b.reuseWeight - a.reuseWeight
-  })
-
-  const bestGeometry = available[0]
-  const nearby = available.filter((candidate) =>
-    candidate.sourcePriority === bestGeometry.sourcePriority &&
-    candidate.distance <= bestGeometry.distance + 2,
-  )
-
-  if (nearby.length === 1) return nearby[0]
-
-  nearby.sort((a, b) => {
-    if (a.structureScore !== b.structureScore) return b.structureScore - a.structureScore
-    if (a.reuseWeight !== b.reuseWeight) return b.reuseWeight - a.reuseWeight
-    return a.distance - b.distance
-  })
-
-  return nearby[0]
 }
 
 function gapValuesAlongAxis(items: Rect[], axis: 'x' | 'y'): number[] {
@@ -471,6 +495,408 @@ function evaluateAxisCandidate(
   }
 }
 
+function median(values: number[]): number {
+  if (values.length === 0) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 0
+    ? (sorted[mid - 1] + sorted[mid]) / 2
+    : sorted[mid]
+}
+
+function clusterPositions(values: number[], tolerance: number): number[] {
+  if (values.length === 0) return []
+
+  const sorted = [...values].sort((a, b) => a - b)
+  const groups: Array<{ values: number[] }> = []
+
+  for (const value of sorted) {
+    const last = groups[groups.length - 1]
+    const lastCenter = last ? last.values.reduce((sum, current) => sum + current, 0) / last.values.length : 0
+    if (last && Math.abs(lastCenter - value) <= tolerance) {
+      last.values.push(value)
+    } else {
+      groups.push({ values: [value] })
+    }
+  }
+
+  return groups.map((group) => group.values.reduce((sum, value) => sum + value, 0) / group.values.length)
+}
+
+function nearestTrackIndex(starts: number[], value: number): number {
+  let bestIndex = 0
+  let bestDistance = Number.POSITIVE_INFINITY
+
+  for (let index = 0; index < starts.length; index++) {
+    const distance = Math.abs(starts[index] - value)
+    if (distance < bestDistance) {
+      bestDistance = distance
+      bestIndex = index
+    }
+  }
+
+  return bestIndex
+}
+
+function analyzeOccupancy(items: Rect[], colStarts: number[], rowStarts: number[], dragId: string): OccupancyAnalysis {
+  const matrix = rowStarts.map(() => colStarts.map(() => false))
+
+  let dragRow = 0
+  let dragCol = 0
+
+  for (const item of items) {
+    const col = nearestTrackIndex(colStarts, item.x)
+    const row = nearestTrackIndex(rowStarts, item.y)
+    matrix[row][col] = true
+
+    if (item.id === dragId) {
+      dragRow = row
+      dragCol = col
+    }
+  }
+
+  const rowCounts = matrix.map((row) => row.filter(Boolean).length)
+  const colCounts = colStarts.map((_, colIndex) => matrix.reduce((count, row) => count + (row[colIndex] ? 1 : 0), 0))
+
+  return { matrix, rowCounts, colCounts, dragRow, dragCol }
+}
+
+function gapUniformityScore(trackStarts: number[]): number {
+  if (trackStarts.length < 3) return 0
+
+  const gaps: number[] = []
+  for (let index = 1; index < trackStarts.length; index++) {
+    const gap = trackStarts[index] - trackStarts[index - 1]
+    if (gap > 0) gaps.push(gap)
+  }
+
+  if (gaps.length < 2) return 0
+
+  const baseline = median(gaps)
+  if (baseline <= 0) return 0
+
+  const averageDeviation = gaps.reduce((sum, gap) => sum + Math.abs(gap - baseline), 0) / gaps.length
+  return Math.max(0, 1 - averageDeviation / baseline)
+}
+
+function detectPattern(matrix: boolean[][]): CompositionPattern | null {
+  const rows = matrix.length
+  const cols = matrix[0]?.length ?? 0
+
+  if (rows < 2 || cols < 2) return null
+
+  if (rows === 3 && cols === 3) {
+    const plus =
+      matrix[0][1] &&
+      matrix[1][0] &&
+      matrix[1][1] &&
+      matrix[1][2] &&
+      matrix[2][1]
+    if (plus) return 'plus'
+
+    const t =
+      (matrix[0].every(Boolean) && matrix[0][1] && matrix[1][1] && matrix[2][1]) ||
+      (matrix[2].every(Boolean) && matrix[0][1] && matrix[1][1] && matrix[2][1]) ||
+      (matrix.every((row) => row[0]) && matrix[1][0] && matrix[1][1] && matrix[1][2]) ||
+      (matrix.every((row) => row[2]) && matrix[1][0] && matrix[1][1] && matrix[1][2])
+    if (t) return 't'
+
+    const l =
+      (matrix[0].every(Boolean) && matrix.every((row) => row[0])) ||
+      (matrix[0].every(Boolean) && matrix.every((row) => row[2])) ||
+      (matrix[2].every(Boolean) && matrix.every((row) => row[0])) ||
+      (matrix[2].every(Boolean) && matrix.every((row) => row[2]))
+    if (l) return 'l'
+  }
+
+  const filled = matrix.flat().filter(Boolean).length
+  const capacity = rows * cols
+  const fullRows = matrix.filter((row) => row.every(Boolean)).length
+  const fullCols = matrix[0].filter((_, colIndex) => matrix.every((row) => row[colIndex])).length
+
+  if (capacity >= 4 && filled >= 4 && (filled === capacity || fullRows > 0 || fullCols > 0 || filled / capacity >= 0.66)) {
+    return 'grid'
+  }
+
+  return null
+}
+
+function patternLabel(pattern: CompositionPattern): string {
+  if (pattern === 'plus') return 'plus'
+  if (pattern === 't') return 'T'
+  if (pattern === 'l') return 'L'
+  return 'grid'
+}
+
+function buildGhostGuides(colStarts: number[], rowStarts: number[]): SnapGuide[] {
+  return [
+    ...colStarts.map((position) => ({
+      kind: 'line' as const,
+      axis: 'x' as const,
+      position,
+      source: 'ghost' as const,
+      label: 'ghost column',
+    })),
+    ...rowStarts.map((position) => ({
+      kind: 'line' as const,
+      axis: 'y' as const,
+      position,
+      source: 'ghost' as const,
+      label: 'ghost row',
+    })),
+  ]
+}
+
+function detectPromoteToGrid(
+  proposed: Rect,
+  items: Item[],
+  options: Required<SnapOptions>,
+): PromoteTarget | null {
+  if (items.length < 3) return null
+
+  const colStarts = clusterPositions(items.map((item) => item.x), options.columnMatchTolerance * 0.8)
+  const rowStarts = clusterPositions(items.map((item) => item.y), options.rowMatchTolerance * 0.8)
+  if (colStarts.length < 2 || rowStarts.length < 2) return null
+
+  const occupancy = analyzeOccupancy(items, colStarts, rowStarts, '__peer__')
+  const missing: Array<{ row: number; col: number }> = []
+
+  for (let row = 0; row < rowStarts.length; row++) {
+    for (let col = 0; col < colStarts.length; col++) {
+      if (!occupancy.matrix[row][col]) missing.push({ row, col })
+    }
+  }
+
+  if (missing.length !== 1) return null
+
+  const cell = missing[0]
+  const x = colStarts[cell.col]
+  const y = rowStarts[cell.row]
+  const distance = Math.abs(x - proposed.x) + Math.abs(y - proposed.y)
+  const maxDistance = options.snapTolerance * 4
+  if (distance > maxDistance) return null
+
+  return { x, y, colStarts, rowStarts, distance }
+}
+
+function analyzeComposition(
+  proposed: Rect,
+  items: Item[],
+  options: Required<SnapOptions>,
+): CompositionAnalysis {
+  const dragId = proposed.id ?? '__drag__'
+  const combined: Rect[] = [...items, { ...proposed, id: dragId }]
+  const colStarts = clusterPositions(combined.map((item) => item.x), options.columnMatchTolerance * 0.8)
+  const rowStarts = clusterPositions(combined.map((item) => item.y), options.rowMatchTolerance * 0.8)
+  const promote = detectPromoteToGrid(proposed, items, options)
+
+  if (colStarts.length < 2 || rowStarts.length < 2) {
+    if (!promote) return { score: 0, guides: [] }
+  }
+
+  const occupancy = colStarts.length >= 2 && rowStarts.length >= 2
+    ? analyzeOccupancy(combined, colStarts, rowStarts, dragId)
+    : null
+  const pattern = occupancy ? detectPattern(occupancy.matrix) : null
+  const fullRows = occupancy ? occupancy.rowCounts.filter((count) => count === colStarts.length).length : 0
+  const fullCols = occupancy ? occupancy.colCounts.filter((count) => count === rowStarts.length).length : 0
+  const ghostGuides = buildGhostGuides(promote ? promote.colStarts : colStarts, promote ? promote.rowStarts : rowStarts)
+
+  let score = 0
+  let suggestion: SnapSuggestion | undefined
+  const guides: SnapGuide[] = []
+
+  if (pattern) {
+    const uniformity =
+      gapUniformityScore(colStarts) +
+      gapUniformityScore(rowStarts)
+
+    score += pattern === 'plus' ? 28 : pattern === 't' ? 26 : pattern === 'l' ? 24 : 20
+    score += fullRows * 5 + fullCols * 5
+    score += Math.round(uniformity * 6)
+
+    if (occupancy) {
+      score += occupancy.rowCounts[occupancy.dragRow] >= 2 ? 4 : 0
+      score += occupancy.colCounts[occupancy.dragCol] >= 2 ? 4 : 0
+    }
+
+    guides.push(...ghostGuides)
+    suggestion = {
+      kind: 'grid',
+      label: pattern === 'grid'
+        ? 'completes grid pattern'
+        : `completes ${patternLabel(pattern)} pattern`,
+      pattern,
+    }
+  }
+
+  if (promote) {
+    score += promote.distance <= options.snapTolerance * 2 ? 18 : 12
+    guides.push(...buildGhostGuides(promote.colStarts, promote.rowStarts))
+    guides.push({
+      kind: 'target',
+      x: promote.x,
+      y: promote.y,
+      width: proposed.width,
+      height: proposed.height,
+      label: 'missing grid cell',
+    })
+    suggestion = {
+      kind: 'promote-grid',
+      label: 'Promote to grid',
+      pattern: 'grid',
+      action: {
+        type: 'move-item',
+        itemId: proposed.id,
+        x: promote.x,
+        y: promote.y,
+      },
+    }
+  }
+
+  return {
+    score,
+    guides,
+    suggestion,
+  }
+}
+
+function makeVirtualAxisCandidate(position: number): AxisCandidate {
+  return {
+    sourcePriority: 0,
+    distance: 0,
+    reuseWeight: 0,
+    snappedPosition: position,
+    guides: [],
+    structureScore: 0,
+    isVirtual: true,
+  }
+}
+
+function dedupeAxisCandidates(candidates: AxisCandidate[]): AxisCandidate[] {
+  const sorted = [...candidates].sort((a, b) => {
+    if (a.snappedPosition !== b.snappedPosition) return a.snappedPosition - b.snappedPosition
+    if (a.sourcePriority !== b.sourcePriority) return a.sourcePriority - b.sourcePriority
+    if (a.distance !== b.distance) return a.distance - b.distance
+    return b.reuseWeight - a.reuseWeight
+  })
+
+  const deduped: AxisCandidate[] = []
+  for (const candidate of sorted) {
+    const last = deduped[deduped.length - 1]
+    if (last && Math.abs(last.snappedPosition - candidate.snappedPosition) <= 0.5) {
+      const shouldReplace =
+        candidate.sourcePriority < last.sourcePriority ||
+        (candidate.sourcePriority === last.sourcePriority && candidate.distance < last.distance) ||
+        (
+          candidate.sourcePriority === last.sourcePriority &&
+          candidate.distance === last.distance &&
+          candidate.structureScore > last.structureScore
+        )
+      if (shouldReplace) deduped[deduped.length - 1] = candidate
+    } else {
+      deduped.push(candidate)
+    }
+  }
+
+  return deduped
+}
+
+function dedupeGuides(guides: SnapGuide[]): SnapGuide[] {
+  const seen = new Set<string>()
+  return guides.filter((guide) => {
+    const key = guide.kind === 'line'
+      ? `${guide.kind}:${guide.axis}:${guide.source}:${Math.round(guide.position)}`
+      : guide.kind === 'gap'
+        ? `${guide.kind}:${guide.axis}:${Math.round(guide.start)}:${Math.round(guide.end)}:${Math.round(guide.crossPosition)}`
+        : `${guide.kind}:${Math.round(guide.x)}:${Math.round(guide.y)}:${guide.width}:${guide.height}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+function buildCombinedCandidate(
+  rect: Rect,
+  items: Item[],
+  xCandidate: AxisCandidate,
+  yCandidate: AxisCandidate,
+  options: Required<SnapOptions>,
+): CombinedCandidate {
+  const proposed = {
+    ...rect,
+    x: xCandidate.snappedPosition,
+    y: yCandidate.snappedPosition,
+  }
+  const structure = rankStructure(proposed, items, options)
+  const composition = analyzeComposition(proposed, items, options)
+  const realAxes = [xCandidate, yCandidate].filter((candidate) => !candidate.isVirtual)
+
+  return {
+    x: proposed.x,
+    y: proposed.y,
+    guides: dedupeGuides([
+      ...xCandidate.guides,
+      ...yCandidate.guides,
+      ...composition.guides,
+    ]),
+    totalDistance: xCandidate.distance + yCandidate.distance,
+    sourcePriority: realAxes.length > 0 ? Math.max(...realAxes.map((candidate) => candidate.sourcePriority)) : 99,
+    sourcePriorityTotal: realAxes.reduce((sum, candidate) => sum + candidate.sourcePriority, 0),
+    realAxisCount: realAxes.length,
+    reuseWeight: xCandidate.reuseWeight + yCandidate.reuseWeight,
+    structureScore: structure.score,
+    compositionScore: composition.score,
+    suggestion: composition.suggestion ?? structure.suggestion,
+    compositionGuides: composition.guides,
+  }
+}
+
+function pickCombinedCandidate(
+  candidates: CombinedCandidate[],
+  options: Required<SnapOptions>,
+): CombinedCandidate | null {
+  if (candidates.length === 0) return null
+
+  const geometrySorted = [...candidates].sort((a, b) => {
+    if (a.realAxisCount !== b.realAxisCount) return b.realAxisCount - a.realAxisCount
+    if (a.sourcePriorityTotal !== b.sourcePriorityTotal) return a.sourcePriorityTotal - b.sourcePriorityTotal
+    if (a.sourcePriority !== b.sourcePriority) return a.sourcePriority - b.sourcePriority
+    if (a.totalDistance !== b.totalDistance) return a.totalDistance - b.totalDistance
+    return 0
+  })
+
+  const bestGeometry = geometrySorted[0]
+  const nearby = geometrySorted.filter((candidate) =>
+    candidate.realAxisCount === bestGeometry.realAxisCount &&
+    candidate.sourcePriorityTotal === bestGeometry.sourcePriorityTotal &&
+    candidate.totalDistance <= bestGeometry.totalDistance + options.compositionDistanceWindow,
+  )
+
+  nearby.sort((a, b) => {
+    if (a.compositionScore !== b.compositionScore) return b.compositionScore - a.compositionScore
+    if (a.structureScore !== b.structureScore) return b.structureScore - a.structureScore
+    if (a.reuseWeight !== b.reuseWeight) return b.reuseWeight - a.reuseWeight
+    if (a.realAxisCount !== b.realAxisCount) return b.realAxisCount - a.realAxisCount
+    return a.totalDistance - b.totalDistance
+  })
+
+  return nearby[0]
+}
+
+function pickPromoteSuggestion(candidates: CombinedCandidate[]): CombinedCandidate | null {
+  const promoteCandidates = candidates.filter((candidate) => candidate.suggestion?.kind === 'promote-grid')
+  if (promoteCandidates.length === 0) return null
+
+  promoteCandidates.sort((a, b) => {
+    if (a.compositionScore !== b.compositionScore) return b.compositionScore - a.compositionScore
+    if (a.sourcePriority !== b.sourcePriority) return a.sourcePriority - b.sourcePriority
+    return a.totalDistance - b.totalDistance
+  })
+
+  return promoteCandidates[0]
+}
+
 export function applySoftSnap(
   rect: Rect,
   items: Item[],
@@ -479,44 +905,57 @@ export function applySoftSnap(
   const resolved = { ...DEFAULT_OPTIONS, ...options }
   const lineTargets = buildLineTargets(items, resolved.snapTolerance)
 
-  const xGridCandidate = resolved.enableCoarseGrid
-    ? buildGridCandidate('x', rect, resolved.gridSize, resolved.snapTolerance)
-    : null
-  const yGridCandidate = resolved.enableCoarseGrid
-    ? buildGridCandidate('y', rect, resolved.gridSize, resolved.snapTolerance)
-    : null
-
-  const xCandidate = pickAxisCandidate([
+  const xCandidates = dedupeAxisCandidates([
     ...buildLineCandidate('x', rect, lineTargets, resolved.snapTolerance).map((candidate) =>
       evaluateAxisCandidate('x', candidate, rect, items, resolved),
     ),
     ...buildGapCandidate('x', rect, items, resolved.snapTolerance, resolved.rowMatchTolerance).map((candidate) =>
       evaluateAxisCandidate('x', candidate, rect, items, resolved),
     ),
-    xGridCandidate ? evaluateAxisCandidate('x', xGridCandidate, rect, items, resolved) : null,
-  ])
+    ...(resolved.enableCoarseGrid
+      ? (() => {
+          const candidate = buildGridCandidate('x', rect, resolved.gridSize, resolved.snapTolerance)
+          return candidate ? [evaluateAxisCandidate('x', candidate, rect, items, resolved)] : []
+        })()
+      : []),
+    makeVirtualAxisCandidate(rect.x),
+  ]).slice(0, 8)
 
-  const yCandidate = pickAxisCandidate([
+  const yCandidates = dedupeAxisCandidates([
     ...buildLineCandidate('y', rect, lineTargets, resolved.snapTolerance).map((candidate) =>
       evaluateAxisCandidate('y', candidate, rect, items, resolved),
     ),
     ...buildGapCandidate('y', rect, items, resolved.snapTolerance, resolved.columnMatchTolerance).map((candidate) =>
       evaluateAxisCandidate('y', candidate, rect, items, resolved),
     ),
-    yGridCandidate ? evaluateAxisCandidate('y', yGridCandidate, rect, items, resolved) : null,
+    ...(resolved.enableCoarseGrid
+      ? (() => {
+          const candidate = buildGridCandidate('y', rect, resolved.gridSize, resolved.snapTolerance)
+          return candidate ? [evaluateAxisCandidate('y', candidate, rect, items, resolved)] : []
+        })()
+      : []),
+    makeVirtualAxisCandidate(rect.y),
+  ]).slice(0, 8)
+
+  const combined: CombinedCandidate[] = []
+  for (const xCandidate of xCandidates) {
+    for (const yCandidate of yCandidates) {
+      combined.push(buildCombinedCandidate(rect, items, xCandidate, yCandidate, resolved))
+    }
+  }
+
+  const chosen = pickCombinedCandidate(combined, resolved)
+  const promote = pickPromoteSuggestion(combined)
+
+  const guides = dedupeGuides([
+    ...(chosen?.guides ?? []),
+    ...(promote && promote !== chosen ? promote.compositionGuides : []),
   ])
 
-  const suggestion = [xCandidate?.suggestion, yCandidate?.suggestion]
-    .filter((candidate): candidate is SnapSuggestion => candidate !== undefined)
-    .sort((a, b) => {
-      const rank = { grid: 3, 'flex-row': 2, 'flex-column': 2 } as const
-      return rank[b.kind] - rank[a.kind]
-    })[0]
-
   return {
-    x: xCandidate?.snappedPosition ?? rect.x,
-    y: yCandidate?.snappedPosition ?? rect.y,
-    guides: [...(xCandidate?.guides ?? []), ...(yCandidate?.guides ?? [])],
-    suggestion,
+    x: chosen?.x ?? rect.x,
+    y: chosen?.y ?? rect.y,
+    guides,
+    suggestion: promote?.suggestion ?? chosen?.suggestion,
   }
 }

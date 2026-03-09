@@ -25,7 +25,9 @@ type CanvasState = {
   clearBreakpoints: () => void
   setSnapGuides: (guides: SnapGuide[]) => void
   clearSnapGuides: () => void
+  clearSnapFeedback: () => void
   setSnapSuggestion: (suggestion?: SnapSuggestion) => void
+  clearSnapSuggestion: () => void
 }
 
 export const useCanvasStore = create<CanvasState>((set) => ({
@@ -52,6 +54,8 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     set((state) => ({
       items: state.items.filter((item) => item.id !== id),
       selectedId: state.selectedId === id ? null : state.selectedId,
+      snapGuides: [],
+      snapSuggestion: undefined,
     })),
 
   setSelected: (id) => set({ selectedId: id }),
@@ -82,9 +86,13 @@ export const useCanvasStore = create<CanvasState>((set) => ({
 
   setSnapGuides: (guides) => set({ snapGuides: guides }),
 
-  clearSnapGuides: () => set({ snapGuides: [], snapSuggestion: undefined }),
+  clearSnapGuides: () => set({ snapGuides: [] }),
+
+  clearSnapFeedback: () => set({ snapGuides: [], snapSuggestion: undefined }),
 
   setSnapSuggestion: (suggestion) => set({ snapSuggestion: suggestion }),
+
+  clearSnapSuggestion: () => set({ snapSuggestion: undefined }),
 }))
 
 // Expose store in dev mode for Playwright tests
