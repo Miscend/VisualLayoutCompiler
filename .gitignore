@@ -26,3 +26,9 @@ dist-ssr
 # Test artifacts
 test-results/
 tests/screenshots/
+playwright-report/
+
+# Cache directories
+.npm-cache/
+.playwright-cli/
+.vite/
